@@ -1,0 +1,15 @@
+# 파이썬 3.13 (bpy 가 꼭 3.13 이어야 함). 이 판들로 v5.0 을 만들고 검사함
+numpy==2.5.3
+scipy==1.18.1
+pillow==12.3.0
+opencv-python-headless==5.0.0.93
+scikit-image==0.26.0
+cairocffi==1.7.1
+trimesh==5.2.6
+rtree==1.4.1
+embreex==4.4.0.post1
+manifold3d==4.0.0
+xatlas==0.0.11
+bpy==5.2.6
+playwright==1.63.0
+cma==4.6.0                 # tools/tailfit.py 만 씀

@@ -1,0 +1,7 @@
+# 만들어지는 것
+build/
+out/
+venv/
+node_modules/
+__pycache__/
+*.pyc

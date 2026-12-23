@@ -1,0 +1,15 @@
+{
+  "name": "whale-maid-3d",
+  "version": "5.0.0",
+  "private": true,
+  "type": "module",
+  "description": "고래 메이드 3D 모델: 뷰어 페이지와 검사에 쓰는 자바스크립트 꾸러미",
+  "dependencies": {
+    "@pixiv/three-vrm": "3.7.0",
+    "esbuild": "0.28.2",
+    "gltf-validator": "2.0.0-dev.3.10",
+    "three": "0.187.0",
+    "three-160": "npm:three@0.160.0",
+    "three-180": "npm:three@0.180.0"
+  }
+}

@@ -1,0 +1,49 @@
+# 고래 메이드 3D 모델 (v5.0)
+
+```bash
+./setup.sh        # 처음 한 번 (빠진 프로그램이 있으면 설치 명령을 알려 줌)
+./make.sh         # 전체 만들기
+./make.sh view    # 브라우저로 보기
+```
+
+![여러 방향에서 본 모습](docs/views.jpg)
+
+삼면도 한 장(`data/sheet.jpg`)을 보고 코드로 만든 3D 모델입니다. 모델 파일을 손으로 고친 곳은 없고, 이 저장소의 코드가 처음부터 끝까지 다시 만듭니다.
+
+| 판 | 결과 | 삼각형 |
+|---|---|---|
+| 웹 뷰어 (html + js) | `out/model.html`(파일 하나), `out/site/`(공유용), `out/whale_maid_v4.glb` | 151,038 |
+| MMD | `out/release/whale_maid_v4_MMD.zip` (PMX, 물리, 동작 8개와 이어 붙인 것) | 89,912 |
+| VRChat | `out/release/whale_maid_v4_VRChat.zip` (VRM, FBX, blend, 표정 묶음) | 61,824 |
+
+공개된 뷰어: <https://claude.ai/artifact/2CqEmhtSxe12FAgJVEEMRU>
+
+## claude-code 로 이어서 작업하기
+
+```bash
+cd whale-maid-3d
+claude
+```
+
+`CLAUDE.md` 를 알아서 읽습니다. 구조, 좌표, 지금까지 정한 것, 검사 방법이 거기에 있습니다. 첫 말로는 이런 것이 좋습니다.
+
+- `docs/next.md 1-1 진행해줘` (뒷머리 와이어프레임 고르게)
+- `docs/next.md 1-2 진행해줘` (앞머리, 구레나룻, 머리띠를 가닥으로 다시 만들기)
+
+## 폴더
+
+| 폴더 | 내용 |
+|---|---|
+| `src/` | 모델을 만들고 내보내는 파이썬 코드 |
+| `web/` | 뷰어 페이지 (three.js) |
+| `checks/` | 검사 22가지와 v5.0 의 결과(`baseline/`) |
+| `tools/` | 사진, 와이어프레임, 전/후 비교 |
+| `data/` | 원본 삼면도, 동작 프리셋(CC0), 잰 값 |
+| `docs/` | 다음 할 일(`next.md`), 버전 기록(`history.md`) |
+| `build/`, `out/` | 만들어지는 것 (저장소에는 넣지 않음) |
+
+![와이어프레임](docs/wires.jpg)
+
+## 출처와 이용 조건
+
+캐릭터 원작 上善无形 「溟月(밍웨)」, 메이드 디자인 ZipZipPipe, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). 비상업, 출처 표기, 같은 조건으로 공유. 자세한 것은 [LICENSE.md](LICENSE.md).

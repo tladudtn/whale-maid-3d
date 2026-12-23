@@ -1,0 +1,286 @@
+import * as THREE from 'three';
+
+// 뼈대: 움직임 재생 + 흔들리는 뼈(머리카락·치마·꼬리·리본). 결과는 뼈마다 3x4 행렬로 텍스처에 담아 셰이더가 읽음
+const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
+// 종류별: 되돌아가는 힘, 저항, 아래로 처지는 힘, 최대로 벌어지는 각도(도)
+const SOFT = { hair: [30, 0.20, 1.0, 20], skirt: [46, 0.26, 0.6, 34], tail: [15, 0.085, 0.5, 20], ear: [70, 0.26, 0, 18], ribbon: [34, 0.24, 1.0, 14] };
+const STEP = 1 / 60;
+// 머리카락: 마디마다 [되돌아가는 힘의 배수, 저항, 관성으로 벌어질 수 있는 각도의 배수]. 끝으로 갈수록 빨리 잦아들고 덜 벌어져, 끝이 채찍처럼 튀지 않음
+const LOCKS = [[1, 0.34, 1], [1.1, 0.38, 0.9], [1.3, 0.42, 0.7], [1.6, 0.46, 0.5], [2, 0.5, 0.35]];
+// 저항 가운데 공기가 아니라 몸과의 사이에서 생기는 몫 (클수록 몸을 바로 따라가고, 갑자기 돌거나 멈출 때만 뒤처짐)
+const BOND = { tail: 0.35, hair: 0.5 };
+// 머리카락이 고개가 아니라 등(중력)을 따라 늘어지는 정도, 마디마다. 고개를 기울이거나 돌려도 끝은 거의 제자리에 늘어져 있음
+const HANG = { hair: [0.35, 0.3, 0.35, 0.4, 0.45], strand: [0.3, 0.4, 0.5] };
+const TAIL = [[56, 0.32, 0, 6], [43, 0.29, 0, 10], [34, 0.26, 0, 13], [27, 0.24, 0, 15], [23, 0.22, 0, 15], [21, 0.21, 0, 15], [42, 0.25, 0, 12]], TALL = [1.8, 0.42];
+// 몸이 통째로 돌 때 함께 따라 도는 정도 (0: 관성만, 1: 전혀 뒤처지지 않음). 빠르게 돌아도 머리카락이 등을 가로질러 엉키지 않게
+const WITH = { hair: 0.62, ribbon: 0.55, skirt: 0.25, tail: 0.12, ear: 0.5 };
+// 맞바람(달리기)을 받는 정도
+const WIND = { hair: 1, ribbon: 0.8, skirt: 0.45, tail: 0.5, ear: 0.5 };
+
+export class Rig {
+  constructor(info, motion) {
+    const B = info.bones, n = B.length;
+    this.n = n; this.id = Object.fromEntries(B.map((b, i) => [b.n, i]));
+    this.parent = B.map((b) => b.p); this.kind = B.map((b) => b.k);
+    this.h = B.map((b) => new THREE.Vector3(...b.h)); this.v = B.map((b, i) => new THREE.Vector3(...b.t).sub(this.h[i]));
+    this.off = B.map((b, i) => (b.p < 0 ? this.h[i].clone() : this.h[i].clone().sub(this.h[b.p])));
+    this.local = B.map(Q); this.X = B.map((_, i) => this.h[i].clone()); this.W = B.map(Q); this.S = new Float32Array(n).fill(1);
+    this.scale = new Float32Array(n).fill(1);
+    this.data = new Float32Array(n * 12);
+    this.tex = new THREE.DataTexture(this.data, 3, n, THREE.RGBAFormat, THREE.FloatType); this.tex.needsUpdate = true;
+    // 움직임 풀기
+    this.clips = {};
+    for (const c of info.clips) {
+      let at = motion.byteOffset + c.at; const f = (k) => { const a = new Float32Array(motion.buffer.slice(at, at + k * 4)); at += k * 4; return a; };
+      const shift = f(c.n * 3), morph = f(c.n * c.keys.length), q = new Int16Array(motion.buffer.slice(at, at + c.n * c.bones.length * 8));
+      this.clips[c.id] = { ...c, shift, morph, q };
+    }
+    this.poses = Object.fromEntries(Object.entries(info.poses).map(([k, a]) => [k, a.map(([i, q, o]) => [i, new THREE.Quaternion(...q), new THREE.Vector3(...o)])]));
+    this.move = new Map();                                   // 그림 자세에서만 쓰는 뼈 이동
+    // 흔들리는 뼈
+    this.soft = [];
+    for (let i = 0; i < n; i++) if (SOFT[this.kind[i]]) this.soft.push({ i, k: this.tune(B[i].n, SOFT[this.kind[i]]), len: this.v[i].length(), cur: this.h[i].clone().add(this.v[i]), prev: this.h[i].clone().add(this.v[i]) });
+    // 허리 높이의 뒷머리: 골반에서 본 깊이가 기본 자세보다 안쪽(허리 리본 쪽)으로 들어가지 않게 하는 벽
+    for (const s of this.soft) if (/^hair[012]_[45]/.test(B[s.i].n)) s.wall = this.h[s.i].z + this.v[s.i].z - this.h[this.id.hips].z + 0.01;
+    // 옆머리: 가슴에서 본 옷 앞면보다 안쪽으로 들어가지 않게. 마지막 마디는 말린 끝까지 함께 살핌
+    // (여유: 기본 자세에서 떠 있는 만큼까지만). 팔을 들면 소매에도 밀려남
+    this.cloth = info.front; const ch = this.h[this.id.chest];
+    for (const s of this.soft) if (/^strand/.test(B[s.i].n)) {
+      const o = Math.sign(this.h[s.i].x), more = /^strand3/.test(B[s.i].n) ? [[-.07, -.53, .11], [.05, -.20, .02], [-.09, -.06, .07], [-.09, -.16, .09], [.03, -.45, .02]] : [[-.02, -.17, .11]];
+      s.front = [this.v[s.i].clone(), ...more.map(([x, y, z]) => new THREE.Vector3(x * o, y, z))].map((v) => { const p = this.h[s.i].clone().add(v).sub(ch); return [v, Math.min(0.08, p.z - this.face_(p.x, p.y) - 0.005)]; });
+      s.arm = ['.L', '.R'].filter((q) => B[s.i].n.endsWith(q)).flatMap((q) => [[this.id['arm' + q], this.id['elbow' + q], 0.27], [this.id['elbow' + q], this.id['hand' + q], 0.25], [this.id['hand' + q], this.id['middle1' + q], 0.16]]);
+    }
+    for (const s of this.soft) { const m = /^(hair)\d_(\d)|^(strand)(\d)/.exec(B[s.i].n); if (m) s.hang = HANG[m[1] || m[3]][(m[2] || m[4]) - 1]; }
+    this.springs = new Map(this.soft.map((s) => [s.i, s])); this.down = Q();
+    this.shift = V(); this.from = null; this.mix = 1; this.clip = null; this.time = 0; this.acc = 0; this.face = {}; this.wind = 0; this.clock = 0; this.tall = TALL; this.bond = BOND;
+    // 계산 순서: 몸 -> 꼬리(다리에 밀림) -> 치마(다리와 꼬리에 밀림)와 머리카락
+    const all = B.map((_, i) => i), rank = (i) => (!this.springs.has(i) ? 0 : { tail: 1, skirt: 2, ribbon: 3 }[this.kind[i]] ?? 4); this.order = all.sort((i, j) => rank(i) - rank(j) || i - j);
+    // 허리 리본의 꼬리는 치마 위에 놓여 있음: 끝점이 얹힌 천의 자리(뼈 무게)와 그 천의 바깥 방향. 천을 따라가고, 흔들림은 바깥쪽으로만 일어남
+    for (const s of this.soft) { const l = info.lay?.[s.i]; if (l) s.lay = { w: l.w, n: new THREE.Vector3(...l.n), p: this.h[s.i].clone().add(this.v[s.i]), at: V(), up: V() }; }
+    // 바닥에 닿는 것: 꼬리는 굵기만큼 떠 있음. 꼬리 마디의 굵기
+    const thick = { tail1: 0.26, tail2: 0.52, tail3: 0.62, tail4: 0.50, tail5: 0.36, tail6: 0.20, fluke1: 0.10, fluke2: 0.10 };
+    for (const s of this.soft) { s.rad = thick[B[s.i].n] ?? 0.05; s.low = this.kind[s.i] === 'tail' ? s.rad + 0.04 : 0.06; }
+    // 치마가 피하는 다리와 꼬리(꼬리는 치마 속을 지나 밑단 아래로 나옴), 머리카락이 피하는 몸 (뼈, 뼈, 반지름)
+    const I = this.id;
+    this.hit = { skirt: [[I.tail1, I.tail2, 0.58], [I.tail2, I.tail3, 0.78], [I.tail3, I.tail4, 0.82]].concat(['.L', '.R'].flatMap((s) => [[I['elbow' + s], I['hand' + s], 0.24], [I['hand' + s], I['middle2' + s], 0.19]])), hair: [[I.spine, I.chest, 0.60], [I.chest, I.neck, 0.52], [I.head, I.head, 0.90, new THREE.Vector3(0, 0.95, -0.16)], [I.spine, I.spine, 0.42, new THREE.Vector3(0, 0.50, -0.62)], ...['.L', '.R'].flatMap((s, k) => [[I['bow1' + s], I['bow2' + s], 0.28], [I['bow2' + s], I['bow2' + s], 0.38, new THREE.Vector3(k ? -0.10 : 0.10, -0.22, -0.16)]])], ribbon: [], tail: ['.L', '.R'].flatMap((s) => [[I['leg' + s], I['knee' + s], 0.24], [I['knee' + s], I['foot' + s], 0.26]]), ear: [] };
+    // 치마 사슬이 놓인 세로 평면(바깥 방향)과, 이 마디부터 밑단까지 남은 길이. 다리·꼬리가 그 평면에서 차지하는 자리 위로 치마가 걸쳐짐
+    for (const s of this.soft) if (this.kind[s.i] === 'skirt') {
+      let r = s.i, e = s.i; while (this.kind[this.parent[r]] === 'skirt') r = this.parent[r];
+      for (let k = B.findIndex((b) => b.p === e); k >= 0; k = B.findIndex((b) => b.p === e)) e = k;
+      const o = this.h[e].clone().add(this.v[e]).sub(this.h[r]); o.y = 0; s.out = o.normalize(); s.reach = this.h[e].clone().add(this.v[e]).sub(this.h[s.i]).length();
+    }
+    this.over = ['.L', '.R'].flatMap((s) => [[I['leg' + s], I['knee' + s], 0.43, 0.45, 5], [I['knee' + s], I['foot' + s], 0.40, 0.33, 4]]).concat([[I.tail1, I.tail2, 0.26, 0.52, 3], [I.tail2, I.tail3, 0.52, 0.62, 3], [I.tail3, I.tail4, 0.62, 0.50, 3]]);
+    // 공중제비처럼 꼬리가 말려 올라올 때 꼬리지느러미가 치마 밑단에 박히지 않게 (바로 앞 순간의 밑단 자리를 씀)
+    for (const s of this.soft) if (/^(tail[56]|fluke)/.test(B[s.i].n)) s.hem = ['skirt5_3', 'skirt4_3.L', 'skirt4_3.R'].flatMap((n) => [[I[n], I[n], 0.50, this.v[I[n]].clone()], [I[n], I[n], 0.45, this.v[I[n]].clone().multiplyScalar(0.3)]]);
+    this.u = { o: V(), y: V(), t: V(), c: V(), q: Q() };
+    this.t = { a: V(), b: V(), c: V(), d: V(), e: V(), q: Q(), r: Q(), m: new THREE.Matrix4() };
+    this.solve(0, true); this.upload();
+  }
+
+  // 뒷머리는 가운데일수록 등에 얹혀 덜 흔들리고, 바깥 다발일수록 많이 흔들림
+  // 꼬리는 무거운 뿌리(치마 속)가 조금만, 끝으로 갈수록 크게 늦게 따라오며 한두 번 되흔들림. [되돌아가는 힘, 저항, 처짐, 한계 각도]
+  // 좌우는 느슨하게(관성), 상하는 TALL 배 단단하고 더 빨리 잦아들게(걸음마다 위아래로 출렁이지 않게)
+  tune(name, [a, b, c, lim]) {
+    const m = /^hair(\d)_/.exec(name), t = /^tail(\d)/.exec(name);
+    if (t) return TAIL[t[1] - 1];
+    if (/^fluke/.test(name)) return TAIL[6];
+    const k = m ? [0.36, 0.44, 0.85, 1][+m[1]] : 1, j = /^(?:hair\d_|strand|ahoge)(\d)/.exec(name); if (!j) return [a / k, b, c * k, lim * k];
+    // 마지막 값: 관성만으로 벌어질 수 있는 각도. 몸이나 옷에 밀릴 때는 lim 까지 벌어짐
+    const [st, dr, free] = LOCKS[j[1] - (m ? 1 : 0)], w = m ? [0.34, 0.40, 0.60, 0.68][+m[1]] : 0.6; return [a / w * st, dr, c * w, lim * k, lim * w * free];
+  }
+
+  play(id, fade = 0.45) {
+    if (id === this.clip) return;
+    this.from = this.local.map((q) => q.clone()); this.fromShift = this.shift.clone(); this.mix = fade > 0 ? 0 : 1; this.fade = fade;
+    this.clip = id; this.time = 0;
+  }
+
+  // 움직임 표에서 이번 순간의 자세
+  pose(dt) {
+    for (const q of this.local) q.identity();
+    this.shift.set(0, 0, 0); this.face = {};
+    const c = this.clips[this.clip]; this.wind += ((c ? c.wind || 0 : 0) - this.wind) * Math.min(1, dt * 3);
+    if (c) {
+      this.time = (this.time + dt) % (c.n / c.fps);
+      const f = this.time * c.fps, i = Math.floor(f) % c.n, j = (i + 1) % c.n, u = f - Math.floor(f), nb = c.bones.length;
+      for (let k = 0; k < nb; k++) {
+        const a = (i * nb + k) * 4, b = (j * nb + k) * 4, q = this.local[c.bones[k]];
+        let s = 0; for (let e = 0; e < 4; e++) s += c.q[a + e] * c.q[b + e]; s = s < 0 ? -1 : 1;
+        q.set(c.q[a] * (1 - u) + c.q[b] * u * s, c.q[a + 1] * (1 - u) + c.q[b + 1] * u * s, c.q[a + 2] * (1 - u) + c.q[b + 2] * u * s, c.q[a + 3] * (1 - u) + c.q[b + 3] * u * s).normalize();
+      }
+      const g = (o, k) => c.shift[o * 3 + k];
+      this.shift.set(g(i, 0) * (1 - u) + g(j, 0) * u, g(i, 1) * (1 - u) + g(j, 1) * u, g(i, 2) * (1 - u) + g(j, 2) * u);
+      const m = c.keys.length; for (let k = 0; k < m; k++) this.face[c.keys[k]] = c.morph[i * m + k] * (1 - u) + c.morph[j * m + k] * u;
+    }
+    if (this.mix < 1 && this.from) {                          // 앞 동작에서 부드럽게 넘어옴
+      this.mix = Math.min(1, this.mix + dt / this.fade);
+      const k = this.mix * this.mix * (3 - 2 * this.mix);
+      for (let i = 0; i < this.n; i++) this.local[i].copy(this.t.q.copy(this.from[i]).slerp(this.local[i], k));
+      this.shift.lerpVectors(this.fromShift, this.shift, k);
+      if (this.mix >= 1) this.from = null;
+    }
+  }
+
+  // 부모부터 차례로 자리를 정함. 흔들리는 뼈는 끝점이 관성으로 뒤따름
+  solve(steps, reset = false, still = false) {
+    const { a, b, c, d, q, r } = this.t;
+    for (const i of this.order) {
+      const p = this.parent[i], X = this.X[i], W = this.W[i];
+      if (p < 0) { X.copy(this.off[i]); W.copy(this.local[i]); this.S[i] = this.scale[i]; continue; }
+      a.copy(this.off[i]); if (this.kind[i] === 'body' && i === this.id.hips) a.add(this.shift);
+      if (this.move.size && this.move.has(i)) a.add(this.move.get(i));
+      X.copy(a).multiplyScalar(this.S[p]).applyQuaternion(this.W[p]).add(this.X[p]);
+      W.copy(this.W[p]).multiply(this.local[i]); this.S[i] = this.S[p] * this.scale[i];
+      if (i === this.id.hips) this.turn(X, W, reset || still);
+      if (i === this.id.chest) this.plumb(W);
+      const s = this.springs.get(i);
+      if (!s) continue;
+      if (s.lay) this.follow(s, X, W);
+      if (s.hang && !reset && !still) W.slerp(this.down, s.hang);
+      const len = s.len * this.S[i];
+      a.copy(this.v[i]).applyQuaternion(W).normalize();       // 쉬는 방향
+      if (reset || still) { s.cur.copy(X).addScaledVector(a, len); s.prev.copy(s.cur); if (s.was) s.was.copy(s.cur); continue; }
+      // 꼬리: 저항의 일부(bond)는 공기가 아니라 몸과의 사이에서 생김 → 천천히 움직일 때는 몸을 따라가고, 갑자기 돌거나 멈출 때만 크게 뒤처짐
+      const tail = this.kind[i] === 'tail', bond = this.bond[this.kind[i]], go = bond ? (s.go ??= V()) : null;
+      if (go) { s.was ??= s.cur.clone(); d.copy(X).addScaledVector(a, len); go.copy(d).sub(s.was).multiplyScalar(bond / Math.max(steps, 1)); s.was.copy(d); }
+      const [stiff, drag, grav, lim, free] = s.k; let need = -9;
+      if (s.out) { q.identity(); need = this.lift(s, X); const g = need - this.tilt(a); if (g > 0) { a.applyAxisAngle(this.u.t, g); q.setFromAxisAngle(this.u.t, g); } r.copy(q); W.premultiply(r); }
+      for (let e = 0; e < steps; e++) {
+        b.copy(s.cur).sub(s.prev); if (go) b.sub(go); b.multiplyScalar(1 - drag);
+        s.prev.copy(s.cur);
+        c.copy(X).addScaledVector(a, len).sub(s.cur).multiplyScalar(stiff * STEP * STEP * 6);
+        if (tail) {                                          // 좌우(골반의 가로축)와 나머지를 나눠 셈
+          const l = this.t.e.set(1, 0, 0).applyQuaternion(this.W[this.id.hips]), v = b.dot(l) / (1 - drag), f = c.dot(l);
+          const [ks, dg] = this.tall; b.multiplyScalar((1 - dg) / (1 - drag)).addScaledVector(l, v * (dg - drag)); c.multiplyScalar(ks).addScaledVector(l, f * (1 - ks));
+        }
+        if (go) b.add(go);
+        s.cur.add(b).add(c); s.cur.y -= grav * STEP * STEP * 6 * len * 0.12;
+        if (this.wind > 0.01) { const g = this.wind * WIND[this.kind[i]] * STEP * STEP * len; s.cur.z -= g * (13 + 3.5 * Math.sin(this.clock * 13 + i * 0.7)); s.cur.y += g * 3.2; }
+        if (free) {                                          // 머리카락: 관성으로 벌어지는 각도를 먼저 제한하고, 그다음에 몸과 옷에 밀림
+          d.copy(s.cur).sub(X).normalize(); const w = Math.acos(THREE.MathUtils.clamp(d.dot(a), -1, 1)), f = free * Math.PI / 180;
+          if (w > f) { q.setFromUnitVectors(a, d); q.slerp(r.identity(), 1 - f / w); s.cur.copy(X).addScaledVector(d.copy(a).applyQuaternion(q), len); }
+        }
+        for (const h of this.hit[this.kind[i]]) this.push(h, s.cur, s.rad);
+        if (s.hem) for (const h of s.hem) this.push(h, s.cur, 0.12);
+        if (s.cur.y < s.low) { s.prev.y += (s.low - s.cur.y) * 0.4; s.cur.y = s.low; }
+        if (s.arm) for (const h of s.arm) this.push(h, s.cur, 0.06);
+        if (s.wall !== undefined) this.keep(s); else if (s.front) this.rest(s, X, W, a, len);
+        if (s.lay) { b.copy(s.cur).sub(s.lay.at); const u = b.dot(s.lay.up), g = Math.sqrt(Math.max(b.lengthSq() - u * u, 0)) * 0.3 - u; if (g > 0) { s.cur.addScaledVector(s.lay.up, g); s.prev.addScaledVector(s.lay.up, g); } }      // 리본: 천 안쪽으로는 못 들어가고, 옆으로 쓸리면 살짝 떠오름
+        s.cur.sub(X); if (s.out) {                            // 치마: 옆 사슬과 이어진 천이라 옆으로는 조금만 밀리고, 다리 위로는 늘 걸쳐짐
+          const l = s.cur.dot(this.u.t), m = len * 0.16; if (Math.abs(l) > m) s.cur.addScaledVector(this.u.t, Math.sign(l) * m - l);
+          const g = need - this.tilt(s.cur); if (g > 0) s.cur.applyAxisAngle(this.u.t, g);
+        }
+        s.cur.setLength(len).add(X);
+      }
+      d.copy(s.cur).sub(X).normalize();
+      const ang = Math.acos(THREE.MathUtils.clamp(d.dot(a), -1, 1)), mx = lim * Math.PI / 180;
+      q.setFromUnitVectors(a, d);
+      if (ang > mx) { q.slerp(r.identity(), 1 - mx / ang); d.copy(a).applyQuaternion(q); s.cur.copy(X).addScaledVector(d, len); }
+      W.premultiply(q);
+    }
+  }
+
+  // 리본이 얹힌 천의 지금 자리와 방향으로 쉬는 자세를 맞춤
+  follow(s, X, W) {
+    const { b, c, q, r } = this.t, L = s.lay; L.at.set(0, 0, 0); L.up.set(0, 0, 0); r.set(0, 0, 0, 0);
+    for (const [k, w] of L.w) {
+      const Q_ = this.W[k]; L.at.addScaledVector(b.copy(L.p).sub(this.h[k]).multiplyScalar(this.S[k]).applyQuaternion(Q_).add(this.X[k]), w); L.up.addScaledVector(b.copy(L.n).applyQuaternion(Q_), w);
+      const g = r.x * Q_.x + r.y * Q_.y + r.z * Q_.z + r.w * Q_.w < 0 ? -w : w; r.set(r.x + Q_.x * g, r.y + Q_.y * g, r.z + Q_.z * g, r.w + Q_.w * g);
+    }
+    L.up.normalize(); r.normalize(); b.copy(this.v[s.i]).applyQuaternion(r).normalize(); c.copy(L.at).sub(X).normalize();
+    W.copy(q.setFromUnitVectors(b, c)).multiply(r);
+  }
+
+  turn(X, W, reset) {
+    if (W.w * W.w + W.y * W.y < 0.15) return;                // 거꾸로 선 순간에는 정해지지 않음
+    const yaw = 2 * Math.atan2(W.y, W.w); let dy = yaw - (this.yaw ?? yaw); this.yaw = yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    if (reset || Math.abs(dy) < 1e-6 || Math.abs(dy) > 0.6) return;
+    this.whirl(dy, (k) => WITH[k] || 0, X);
+  }
+
+  // 머리카락이 늘어지는 기준 방향: 가슴이 향하는 쪽을 보되, 앞뒤·좌우로 숙인 만큼은 절반만 따라감 (거꾸로 설 때는 몸 그대로)
+  plumb(W) {
+    const { a, b, q } = this.t; a.set(0, 1, 0).applyQuaternion(W); b.set(0, 0, 1).applyQuaternion(W);
+    this.down.copy(W); if (b.x * b.x + b.z * b.z > 0.05) this.down.slerp(q.setFromAxisAngle(a.set(0, 1, 0), Math.atan2(b.x, b.z)), 0.5 * (1 - THREE.MathUtils.smoothstep(W.x * W.x + W.z * W.z, 0.12, 0.30)));
+  }
+
+  // 흔들리는 것들을 세로축 둘레로 돌림
+  whirl(dy, part, X) {
+    const { b, q } = this.t; b.set(0, 1, 0);
+    for (const s of this.soft) { q.setFromAxisAngle(b, dy * part(this.kind[s.i])); s.cur.sub(X).applyQuaternion(q).add(X); s.prev.sub(X).applyQuaternion(q).add(X); }
+  }
+
+  // 보는 사람이 캐릭터를 돌림(화면을 끌거나 자동 회전): 화면 기준으로는 몸이 도는 것이므로 꼬리·머리카락·치마가 관성으로 뒤에 남음
+  spin(d) { if (Math.abs(d) > 1e-5) this.whirl(Math.max(-0.35, Math.min(0.35, d)), (k) => 1 - (WITH[k] || 0), this.X[this.id.hips]); }
+
+  // 치마 사슬의 평면에서, 아래를 0 으로 잰 바깥쪽 벌어짐 각도
+  tilt(d) { return Math.atan2(d.dot(this.u.o), -d.dot(this.u.y)); }
+
+  // 다리와 꼬리에 걸리지 않는 가장 작은 벌어짐 각도 (천이 다리 위에 팽팽하게 걸쳐진 상태). 다리가 아무리 빨리 올라와도 치마는 늘 그 위에 있음
+  lift(s, X) {
+    const H = this.W[this.id.hips], S = this.S[this.id.hips], { o, y, t, c } = this.u, gap = 0.36; let need = -9;
+    o.copy(s.out).applyQuaternion(H); y.set(0, 1, 0).applyQuaternion(H); t.crossVectors(o, y);
+    for (const [i, j, r0, r1, n] of this.over) for (let k = 0; k <= n; k++) {
+      const w = k / n, R = (r0 * (1 - w) + r1 * w) * S; c.lerpVectors(this.X[i], this.X[j], w).sub(X);
+      const l = Math.abs(c.dot(t)) / (R + gap); if (l >= 1) continue;
+      const m = R * Math.sqrt(1 - l * l), p = c.dot(o), q = -c.dot(y), D = Math.hypot(p, q), far = s.reach * S + m;
+      if (D > far || (p < 0 && q < 0)) continue;
+      const g = Math.atan2(p, q) + (D <= m ? Math.PI / 2 : Math.asin(m / D)), base = this.base ?? 0.45, f = Math.min(1, (far - D) / (0.35 * S));
+      need = Math.max(need, f < 1 ? Math.min(g, base + (g - base) * f) : g);
+    }
+    return need;
+  }
+
+  push([i, j, rad, off], p, extra) {
+    const { c, d } = this.t, A = this.X[i], s = this.S[i];
+    if (off) c.copy(off).multiplyScalar(s).applyQuaternion(this.W[i]).add(A);
+    else { d.copy(this.X[j]).sub(A); const t = THREE.MathUtils.clamp(c.copy(p).sub(A).dot(d) / Math.max(d.lengthSq(), 1e-9), 0, 1); c.copy(A).addScaledVector(d, t); }
+    d.copy(p).sub(c); const l = d.length(), R = rad * s + extra;
+    if (l < R && l > 1e-6) p.copy(c).addScaledVector(d, R / l);
+  }
+
+  keep(s) {
+    const h = this.id.hips, { c, r } = this.t, w = s.wall * this.S[h];
+    c.copy(s.cur).sub(this.X[h]).applyQuaternion(r.copy(this.W[h]).invert());
+    if (c.z > w) { c.z = w; s.cur.copy(c.applyQuaternion(this.W[h]).add(this.X[h])); }
+  }
+
+  // 옷 앞면 격자에서 이 자리의 깊이
+  face_(x, y) {
+    const G = this.cloth, u = Math.min(Math.abs(x) / G.step, G.nx - 1.001), v = (G.top - y) / G.step; if (v < 0 || v > G.ny - 1.001) return -9;
+    const i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, z = (a, b) => G.z[b * G.nx + a];
+    return (z(i, j) * (1 - f) + z(i + 1, j) * f) * (1 - g) + (z(i, j + 1) * (1 - f) + z(i + 1, j + 1) * f) * g;
+  }
+
+  rest(s, X, W, a, len) {
+    const h = this.id.chest, S = this.S[h], { c, d, q, r, e } = this.t; let need = 0;
+    r.copy(this.W[h]).invert(); d.copy(s.cur).sub(X).normalize(); q.setFromUnitVectors(a, d);
+    for (const [v, gap] of s.front) {
+      const l = v.length(); c.copy(v).multiplyScalar(S).applyQuaternion(W).applyQuaternion(q).add(X).sub(this.X[h]).applyQuaternion(r).divideScalar(S);
+      need = Math.max(need, (this.face_(c.x, c.y) + gap - c.z) * Math.min(1.6, s.len / l));
+    }
+    if (need > 0) s.cur.add(e.set(0, 0, Math.min(need, 0.6) * S).applyQuaternion(this.W[h]));
+  }
+
+  // 한 프레임. still: 흔들림 없이 자세 그대로
+  update(dt, extra, still = false) {
+    this.clock += dt; this.pose(dt); if (extra) extra(this);
+    this.acc = Math.min(this.acc + dt, STEP * 5); const k = Math.floor(this.acc / STEP); this.acc -= k * STEP;
+    this.solve(k, false, still); this.upload();
+  }
+
+  settle(view = '') {                                        // 기본 자세. view: 원본 삼면도 front/side/back 의 자세
+    for (const q of this.local) q.identity(); this.shift.set(0, 0, 0); this.move.clear();
+    for (const [i, q, o] of this.poses[view] || []) { this.local[i].copy(q); if (o.lengthSq() > 0) this.move.set(i, o); }
+    this.solve(0, true); this.upload(); this.move.clear();
+  }
+
+  upload() {
+    const { m } = this.t, D = this.data;
+    for (let i = 0; i < this.n; i++) {
+      const s = this.S[i]; m.makeRotationFromQuaternion(this.W[i]); const e = m.elements, X = this.X[i], h = this.h[i];
+      for (let r = 0; r < 3; r++) { const x = e[r] * s, y = e[4 + r] * s, z = e[8 + r] * s, o = i * 12 + r * 4; D[o] = x; D[o + 1] = y; D[o + 2] = z; D[o + 3] = X.getComponent(r) - (x * h.x + y * h.y + z * h.z); }
+    }
+    this.tex.needsUpdate = true;
+  }
+}

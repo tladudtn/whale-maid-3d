@@ -1,0 +1,565 @@
+"""뼈대와 가중치. 자리는 모두 원본 px (좌우 dx, 높이 y, 깊이 d)"""
+import json
+import os
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+import acc
+import body
+import face
+import hair
+import outfit
+from geo import *
+
+W3 = lambda p: B(CX + np.asarray(p, float)[..., 0], np.asarray(p, float)[..., 1], np.asarray(p, float)[..., 2])
+px = lambda v: (v[:, 0] / SXY, SOLE - v[:, 1] / SXY, NECK_D - v[:, 2] / SXY)
+SXY = KY / 100                                               # 원본 비율에서는 가로·세로 배율이 같음
+S_ = smooth
+
+SKIRT_A = [22, 66, 110, 150]                                 # 치마 사슬의 각도 (좌우 대칭). 뒤 가운데(180)에 하나 더 (skirt5)
+SKIRT_T = [.03, .36, .69, 1.04]
+HAIR_A = [0, 26, 52, 80]                                     # 뒷머리 사슬
+HAIR_YS = [298, 350, 405, 460, 514, 568]
+TAIL_F = [.05, .22, .38, .54, .69, .84, .985]
+
+
+class Bone:
+    def __init__(self, name, parent, head, tail=None, kind='body'):
+        self.name, self.parent, self.head, self.tail, self.kind = name, parent, np.asarray(head, float), None if tail is None else np.asarray(tail, float), kind
+
+
+def _tail_curve():
+    C = curve(np.array(body.TAIL_C, float), 400)
+    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]); s /= s[-1]
+    return lambda f: np.stack([np.interp(f, s, C[:, i]) for i in range(3)], -1)
+
+
+def skeleton():
+    """[Bone] 부모가 먼저. 이름 끝 .L 은 캐릭터 기준 왼쪽(+x)"""
+    B_ = []
+    add = lambda *a, **k: B_.append(Bone(*a, **k))
+    add('root', None, (0, 945, 845))
+    add('hips', 'root', (0, 612, 853), (0, 566, 850))
+    add('spine', 'hips', (0, 566, 850), (0, 482, 848))
+    add('chest', 'spine', (0, 482, 848), (0, 358, 852))
+    add('neck', 'chest', (0, 358, 852), (0, 324, 850))
+    add('head', 'neck', (0, 324, 850), (0, 110, 860))
+    w, T, f, n, z = body.hand_frame()
+    to = lambda p: np.array([p[0] / SXY, SOLE - p[1] / SXY, NECK_D - p[2] / SXY])
+    tq = _tail_curve()(np.array(TAIL_F))                     # 꼬리가 치마보다 앞에: 치마가 꼬리를 피해 움직이도록 먼저 계산됨
+    for i in range(len(tq) - 1):
+        add(f'tail{i + 1}', 'hips' if i == 0 else f'tail{i}', tq[i], tq[i + 1], 'tail')
+    q = [to(outfit.skirt_pos(np.pi, tt, 0.0, 0.0)) for tt in SKIRT_T]
+    for i in range(3):
+        add(f'skirt5_{i + 1}', 'hips' if i == 0 else f'skirt5_{i}', q[i], q[i + 1], 'skirt')
+    h = SXY * body.HAND_K
+    L = lambda a, b, c: to(w + (f * a * body.LONGH + n * b + z * c) * h)
+    ax = lambda t: body.arm_axis(np.array([t]))[0]
+    for s, t in ((1, '.L'), (-1, '.R')):
+        m = np.array([s, 1, 1.0])
+        add('eye' + t, 'head', (face.BX * s, face.BY, face.BD), (42 * s, face.BY, 790))      # 눈알의 중심: 눈동자가 눈알 겉면을 따라 돎
+        add('shoulder' + t, 'chest', (18 * s, 378, 857), (64 * s, 389, 860))
+        add('arm' + t, 'shoulder' + t, (64 * s, 389, 860), ax(.50) * m)
+        add('elbow' + t, 'arm' + t, ax(.50) * m, to(w) * m)
+        add('hand' + t, 'elbow' + t, to(w) * m, L(16.5, 0, 0) * m)
+        th = [L(7.5, -3.0, 10.6), L(15.2, -8.0, 17.6), L(20.0, -11.2, 19.2), L(25.5, -14.8, 20.8)]
+        for i in range(3):
+            add(f'thumb{i + 1}' + t, 'hand' + t if i == 0 else f'thumb{i}' + t, th[i] * m, th[i + 1] * m, 'finger')
+        for nm in FINGERS:
+            q = [to(p) for p in body.finger_joints(nm)]
+            for i in range(3):
+                add(f'{nm}{i + 1}' + t, 'hand' + t if i == 0 else f'{nm}{i}' + t, q[i] * m, q[i + 1] * m, 'finger')
+        add('leg' + t, 'hips', (40 * s, 638, 855), (51.5 * s, 770, 852.5))
+        add('knee' + t, 'leg' + t, (51.5 * s, 770, 852.5), (54 * s, 893, 858.5))
+        add('foot' + t, 'knee' + t, (54 * s, 893, 858.5), (54 * s, 924, 824))
+        add('toe' + t, 'foot' + t, (54 * s, 924, 824), (54 * s, 926, 792))
+        add('ear' + t, 'head', (106 * s, 250, 874), (190 * s, 265, 873 + acc.SWEEP), 'ear')
+        P = np.array([(92, 292, 841), (75, 330, 821), (61, 364, 800), (73, 402, 799), (54, 417, 789)], float) * m
+        for i in range(3):
+            add(f'strand{i + 1}' + t, 'head' if i == 0 else f'strand{i}' + t, P[i], P[i + 1], 'hair')
+        for k, a in enumerate(HAIR_A[1:]):
+            q = [to(hair.env(a * s, np.array([y]), np.array([-14.0]))[0]) for y in HAIR_YS]
+            for i in range(len(q) - 1):
+                add(f'hair{k + 1}_{i + 1}' + t, 'head' if i == 0 else f'hair{k + 1}_{i}' + t, q[i], q[i + 1], 'hair')
+        for k, a in enumerate(SKIRT_A):
+            q = [to(outfit.skirt_pos(np.radians(a) * s, tt, 0.0, 0.0)) for tt in SKIRT_T]
+            for i in range(3):
+                add(f'skirt{k + 1}_{i + 1}' + t, 'hips' if i == 0 else f'skirt{k + 1}_{i}' + t, q[i], q[i + 1], 'skirt')
+        q = np.array([(6, 516, 918), (30, 565, 953), (55, 617, 991)], float) * m
+        add('bow1' + t, 'hips', q[0], q[1], 'ribbon'); add('bow2' + t, 'bow1' + t, q[1], q[2], 'ribbon')
+    q = [to(hair.env(0, np.array([y]), np.array([-14.0]))[0]) for y in HAIR_YS]      # 가운데도 리본 바깥으로 그대로 내려옴
+    for i in range(len(q) - 1):
+        add(f'hair0_{i + 1}', 'head' if i == 0 else f'hair0_{i}', q[i], q[i + 1], 'hair')
+    up, dn = body.fluke_tips()
+    add('fluke1', 'tail6', tq[-1], to(up), 'tail'); add('fluke2', 'tail6', tq[-1], to(dn), 'tail')
+    a = np.array([(-24, 104, hair.AHOGE_D(814.5)), (-27.4, 68, hair.AHOGE_D(799.8)), (-2, 38.5, hair.AHOGE_D(834)), (42, 59.5, hair.AHOGE_D(880.2))], float)
+    for i in range(3):
+        add(f'ahoge{i + 1}', 'head' if i == 0 else f'ahoge{i}', a[i], a[i + 1], 'hair')
+    return B_
+
+
+def front_wall(P, K, step=10.0, nx=13, ys=(336.0, 456.0)):
+    """가슴에서 본 옷 앞면 (페이지의 옆머리가 이보다 안쪽으로 들어가지 않음): |x| 와 높이 격자마다 가장 앞쪽 천의 깊이"""
+    import trimesh
+    from trimesh.ray.ray_pyembree import RayMeshIntersector
+    V, F, n = [], [], 0
+    for p in P:
+        if p['id'] in ('apron', 'dress', 'chest'):
+            for m in p['meshes']: V.append(m.v); F.append(m.tri() + n); n += len(m.v)
+    R = RayMeshIntersector(trimesh.Trimesh(np.concatenate(V), np.concatenate(F), process=False))
+    x, y = np.meshgrid(np.arange(-130, 130.1, 2), np.arange(ys[0] - 8, ys[1] + 8.1, 2)); o = H(CX + x, y, np.full(x.shape, 600.0)).reshape(-1, 3)
+    loc, i, _ = R.intersects_location(o, np.repeat([[0, 0, -1.0]], len(o), 0), multiple_hits=False)
+    z = np.full(len(o), -9.0); z[i] = loc[:, 2]; z = z.reshape(x.shape); h = K.head[K.id['chest']]; ny = int(round((ys[1] - ys[0]) / step)) + 1; out = np.zeros((ny, nx))
+    for j in range(ny):
+        for k in range(nx):
+            q = (np.abs(np.abs(x) - k * step) < step / 2 + 1.1) & (np.abs(y - ys[0] - j * step) < step / 2 + 1.1); out[j, k] = max(z[q].max(), h[2] - .2)
+    top = H(CX, ys[0], NECK_D)[1]
+    return dict(step=step / 100, nx=nx, ny=ny, top=round(float(top - h[1]), 4), z=np.round(out - h[2], 3).reshape(-1).tolist())
+
+
+ARM_R = lambda t: np.interp(t, [0, .3, .5, .72, 1.03], [19.6, 18.2, 17.5, 16.4, 14.4])     # 팔 굵기 (반지름 px)
+FINGERS = body.FINGERS
+RIB_SWAY = .75 if DETAIL >= 1 else 0.0                       # 허리 리본 꼬리가 천과 따로 흔들리는 몫. MMD 와 VRChat 판은 치마 천을 그대로 따라감
+
+
+def ribbon_lay(K):
+    """허리 리본 뼈의 끝이 얹힌 치마 천: {뼈 번호: 가중치 [[뼈, 무게]], 천의 바깥 방향}. 페이지의 흔들림 계산이 씀"""
+    out = {}
+    for b in K.bones:
+        if b.kind != 'ribbon': continue
+        p = W3(b.tail)[None]; w = K.copy_from(p, None, 0, K.under)[0]; j = np.argsort(-w)[:6]; j = j[w[j] > .01]; w = w[j] / w[j].sum(); near, near6, _ = K.under; n = unit(near6.data[near.query(p, k=12)[1][0], 3:].mean(0))
+        out[K.id[b.name]] = dict(w=[[int(a), round(float(q), 4)] for a, q in zip(j, w)], n=np.round(n, 4).tolist())
+    return out
+
+
+# ---------------------------------------------------------------- 가중치
+class Skin:
+    def __init__(self):
+        self.bones = skeleton()
+        self.id = {b.name: i for i, b in enumerate(self.bones)}
+        self.head = W3(np.array([b.head for b in self.bones]))
+        t = np.linspace(-.16, 1.0, 240)
+        self.axis = np.concatenate([body.arm_axis(np.zeros(1)) + (body.arm_axis(np.array([.02])) - body.arm_axis(np.zeros(1))) / .02 * t[t < 0][:, None], body.arm_axis(t[t >= 0])])
+        self.axis_t, self.axis_k = t, cKDTree(self.axis)
+
+    def new(self, n):
+        return np.zeros((n, len(self.bones)))
+
+    def torso(self, W, y, k=1.0, neck=True):
+        """등뼈를 따라 위아래로 섞음"""
+        a1, a2 = S_(594, 548, y), S_(514, 462, y)
+        a3, a4 = (S_(366, 349, y), S_(334, 317, y)) if neck else (0 * y, 0 * y)
+        for nm, w in (('hips', 1 - a1), ('spine', a1 * (1 - a2)), ('chest', a2 * (1 - a3)), ('neck', a3 * (1 - a4)), ('head', a4)):
+            W[:, self.id[nm]] += w * k
+
+    def mix(self, W, idx, w):
+        """이미 있는 가중치 위에 idx 뼈를 w 만큼 덮음"""
+        W *= (1 - w)[:, None]
+        W[np.arange(len(W)), idx] += w
+
+    def lr(self, name, x):
+        return np.where(x >= 0, self.id[name + '.L'], self.id[name + '.R'])
+
+    ELBOW, KNEE, ANKLE = .19, (730, 812), (874, 910)         # 관절이 휘는 폭: 넓을수록 꺾이지 않고 둥글게 휨 (팔은 길이에 대한 비율, 다리는 px)
+
+    def arm(self, W, x, y, d, member):
+        soft = self.ELBOW
+        """팔: 어깨 -> 위팔 -> 아래팔 -> 손. member: 팔에 속하는 정도"""
+        p = np.stack([np.abs(x), y, d], 1)
+        rho, i = self.axis_k.query(p)
+        t = self.axis_t[i]
+        out = body._loft(body.T_TORSO, np.abs(x), y, d)
+        a = np.maximum(S_(6, 32, out), S_(.10, .34, t)) * member(rho, t)
+        # 어깨 위쪽은 관절을 지나는 세로 면을 사이에 두고 섞음: 팔을 들어도 공처럼 돌아 움푹 파이지 않음. 겨드랑이 쪽은 위의 식 그대로 (천이 날개처럼 늘어나지 않게)
+        a = np.maximum(a, S_(46, 80, np.abs(x)) * S_(432, 404, y) * S_(ARM_R(t) + 14, ARM_R(t) + 2, rho))
+        self.mix(W, self.lr('shoulder', x), .7 * S_(22, 56, np.abs(x)) * S_(440, 394, y) * (y < 445))
+        self.mix(W, self.lr('arm', x), a)
+        self.mix(W, self.lr('elbow', x), S_(.50 - soft, .50 + soft, t) * (a > .5))
+        return rho, t, a
+
+    def legs(self, W, x, y, d):
+        ax = np.abs(x)
+        lg = np.maximum(S_(604, 672, y) * S_(1, 20, ax), S_(664, 690, y))
+        self.mix(W, self.lr('leg', x), lg)
+        self.mix(W, self.lr('knee', x), S_(*self.KNEE, y))
+        self.mix(W, self.lr('foot', x), S_(*self.ANKLE, y))
+        self.mix(W, self.lr('toe', x), S_(830, 816, d) * (y > 900))
+
+    def fingers(self, W, x, y, d, code):
+        """손: 손목 앞쪽은 손뼈, 그 뒤는 가장 가까운 손가락 마디"""
+        w, T, f, n, z = body.hand_frame()
+        P = W3(np.stack([np.abs(x), y, d], 1))
+        h = SXY * body.HAND_K
+        q = (P - w) / h
+        a, b, c = q @ f / body.LONGH, q @ n, q @ z
+        on = (np.abs(x) > 100) & (y > 555) & (y < 700)
+        self.mix(W, self.lr('hand', x), S_(-7, 5, (P - w) @ T / h) * on)
+        i = np.where(on & (a > 2))[0]
+        if not len(i):
+            return
+        best, bone, frac = np.full(len(i), 1e9), np.zeros(len(i), int), np.zeros(len(i))
+        side = np.where(x[i] >= 0, '.L', '.R')
+        for nm in ['thumb'] + list(FINGERS):
+            J = np.array([self.bones[self.id[f'{nm}{k}.L']].head for k in (1, 2, 3)] + [self.bones[self.id[f'{nm}3.L']].tail])
+            p = np.stack([np.abs(x[i]), y[i], d[i]], 1)
+            for k in range(3):
+                e = J[k + 1] - J[k]
+                u = np.clip(((p - J[k]) @ e) / (e @ e), 0, 1)
+                r = np.linalg.norm(p - J[k] - u[:, None] * e, axis=1) - (.9 if nm == 'thumb' else 0)
+                r = r + np.where((code[i] > 0) & (code[i] != (0 if nm == 'thumb' else list(FINGERS).index(nm) + 1)), 1e3, 0)      # 손가락 통의 점은 그 손가락 뼈만 따름
+                m = r < best
+                best[m] = r[m]; frac[m] = (k + u)[m]
+                bone[m] = [self.id[f'{nm}1{s}'] for s in side[m]]
+        root = np.where(np.isin(bone, [self.id['thumb1.L'], self.id['thumb1.R']]), S_(5.5, 11.5, np.maximum(a[i], c[i] * .8 - 2)) * (c[i] > 6), S_(13.5, 20.5, a[i]))
+        sub = np.zeros((len(W), 3))
+        s1, s2 = S_(.82, 1.18, frac), S_(1.80, 2.20, frac)
+        for k, w_ in enumerate(((1 - s1), s1 * (1 - s2), s1 * s2)):
+            sub[i, k] = w_ * root
+        keep = 1 - sub.sum(1)
+        W *= keep[:, None]
+        for k in range(3):
+            W[i, bone + k] += sub[i, k]
+
+    def chain(self, W, names, s, stops, k):
+        """사슬: s 가 stops 를 지날 때마다 다음 마디로. k: 전체 비중 (n,)"""
+        w = np.ones(len(s))
+        for i, nm in enumerate(names):
+            nx = S_(stops[i + 1] - (stops[i + 1] - stops[i]) * .48, stops[i + 1] + (stops[i + 1] - stops[i]) * .48, s) if i + 1 < len(names) else 0 * s
+            W[:, self.id[nm]] += w * (1 - nx) * k
+            w = w * nx
+
+    def skirt(self, W, x, y, d, on):
+        """치마 겉면의 각도·높이로 여덟 사슬에 나눔. on: 치마로 볼 점"""
+        i = np.where(on)[0]
+        if not len(i):
+            return
+        x, y, d = x[i], y[i], d[i]
+        a = np.zeros(len(i)); t = (y - outfit.WAIST) / (outfit.HEM - 19 - outfit.WAIST)
+        for _ in range(3):
+            tc = np.clip(t, 0, 1)
+            z = -(d - 846)
+            a = np.arctan2(x / outfit.hw_(tc), z / np.where(z > 0, outfit.fd_(tc), outfit.bd_(tc)))
+            t = (y - outfit.WAIST) / (outfit.hem_y(a) - outfit.WAIST)
+        k = S_(-.01, .17, t)
+        V = np.zeros((len(i), len(self.bones)))
+        A = [(-180, 4, '')] + [(-q, j, '.R') for j, q in reversed(list(enumerate(SKIRT_A)))] + [(q, j, '.L') for j, q in enumerate(SKIRT_A)] + [(180, 4, '')]      # 뒤 가운데에서 이어짐
+        deg = np.degrees(a)
+        for m, (q, j, sd) in enumerate(A):
+            w = np.ones(len(i))
+            if m > 0:
+                w = np.where(deg < q, S_(A[m - 1][0], q, deg), w)
+            if m < len(A) - 1:
+                w = np.where(deg >= q, 1 - S_(q, A[m + 1][0], deg), w)
+            if w.max() > 0:
+                self.chain(V, [f'skirt{j + 1}_{r}{sd}' for r in (1, 2, 3)], t, SKIRT_T, w)
+        W[i] = W[i] * (1 - k)[:, None] + V * k[:, None]
+
+    def onto_arm(self, x, y, d):
+        """소매 위의 점 -> 그 안쪽 팔 표면의 자리"""
+        p = np.stack([np.abs(x), y, d], 1)
+        rho, i = self.axis_k.query(p)
+        c = self.axis[i]
+        q = c + (p - c) * np.minimum(1, ARM_R(self.axis_t[i]) / np.maximum(rho, 1e-6))[:, None]
+        return q[:, 0] * np.where(x >= 0, 1, -1), q[:, 1], q[:, 2]
+
+    def soften(self, m, W, free, radius):
+        """free 인 점의 가중치를 메시를 따라 반경 radius(px) 만큼 번지게 함"""
+        key = np.round(m.v * 20000).astype(np.int64)
+        _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1)
+        k = len(first)
+        f = inv[m.tri()]
+        e = np.unique(np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1), axis=0); e = e[e[:, 0] != e[:, 1]]
+        fr = np.zeros(k, bool); fr[inv[free]] = True
+        e = e[fr[e[:, 0]] | fr[e[:, 1]]]
+        ln = np.linalg.norm(m.v[first[e[:, 0]]] - m.v[first[e[:, 1]]], axis=1) / SXY
+        q = 1 / np.maximum(ln, 1.2)                          # 가까운 이웃일수록 크게
+        from scipy.sparse import coo_matrix
+        A = coo_matrix((np.r_[q, q], (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(k, k)).tocsr()
+        dg = np.maximum(np.asarray(A.sum(1)).ravel(), 1e-9)
+        g = np.zeros((k, W.shape[1])); g[inv] = W
+        for _ in range(int(np.clip(np.ceil(4 * (radius / np.median(ln)) ** 2 / 2), 4, 160))):
+            g[fr] = .5 * g[fr] + .5 * ((A[fr] @ g) / dg[fr][:, None])
+        return g[inv]
+
+    def samples(self, m, W, tri_on):
+        """겉면 위에 촘촘히 뿌린 점 (자리, 법선, 가중치)"""
+        t = m.tri()[tri_on]
+        a, b, c = (m.v[t[:, i]] for i in range(3))
+        fn = np.cross(b - a, c - a); ar = np.linalg.norm(fn, axis=1) / 2
+        n = np.maximum(1, np.ceil(ar / (2.6 * SXY) ** 2)).astype(int)
+        i = np.repeat(np.arange(len(t)), n)
+        rng = np.random.default_rng(3); r = rng.random((len(i), 2)); s = np.sqrt(r[:, 0])
+        u = np.stack([1 - s, s * (1 - r[:, 1]), s * r[:, 1]], 1)
+        u[np.r_[True, i[1:] != i[:-1]]] = 1 / 3
+        T = t[i]
+        p, N = (m.v[T] * u[..., None]).sum(1), unit(fn)[i]
+        return cKDTree(p), cKDTree(np.concatenate([p, N * self.TURN], 1)), np.einsum('nk,nkj->nj', u, W[T])
+
+    TURN = 14 * SXY                                          # 방향이 다른 면은 이만큼 멀리 있는 것으로 침
+
+    def copy_from(self, v, n, sign, cloth=None):
+        """가까운 겉면의 가중치. sign -1: 법선이 반대인 면에서 (안감 -> 맞은편 겉면), 0: 방향 무시"""
+        near, near6, W = cloth or self.outer
+        d, i = near.query(v, k=8) if sign == 0 else near6.query(np.concatenate([v, unit(n) * self.TURN * sign], 1), k=8)
+        w = 1 / np.maximum(d, .3 * SXY) ** 4                 # 가장 가까운 몇 점의 평균
+        w /= w.sum(1, keepdims=True)
+        return np.einsum('nk,nkj->nj', w, W[i])
+
+    def bind(self, P):
+        """모든 파츠의 뼈 무게를 정함 (m.bi, m.bw). 마지막에 겨드랑이의 몸이 바로 위 천의 무게를 60% 되물려받아, 둘이 거의 같이 움직임"""
+        for p in P:
+            for m in p['meshes']:
+                m.nrm = normals(m) if m.nrm is None else m.nrm; m.bi, m.bw = top4(self.weights(p['id'], m))
+        B_ = {p['id']: p['meshes'] for p in P}
+        if 'base' in B_ and 'dress' in B_:
+            m = B_['base'][0]; x, y, d = px(m.v); ax = np.abs(x); W = self.new(len(x)); r = np.arange(len(x))
+            for k in range(4): np.add.at(W, (r, m.bi[:, k]), m.bw[:, k])
+            on = S_(36, 50, ax) * S_(376, 394, y) * S_(484, 452, y); i = np.where(on > 0)[0]; s = (.6 * on[i] * S_(26, 14, self.outer[0].query(m.v[i])[0] / SXY))[:, None]
+            W[i] = W[i] * (1 - s) + self.copy_from(m.v[i], None, 0) * s; m.bi, m.bw = top4(self.soften(m, W, on > .02, 3.0))
+
+    # ---- 파츠별
+    def weights(self, pid, m):
+        x, y, d = px(m.v)
+        n = len(m.v)
+        W = self.new(n)
+        tri = m.tri()
+        mats = getattr(m, 'mats', None) or [m.mat]
+        tm = getattr(m, 'tm', None)
+        tm = np.zeros(len(tri), int) if tm is None else tm
+        of = lambda *names: np.isin(np.arange(n), tri[np.isin(tm, [mats.index(q) for q in names if q in mats])])
+        I = self.id
+        if pid == 'base':
+            self.torso(W, y)
+            far = (np.abs(x) > 96) & (y > 480)               # 몸통에서 떨어진 곳은 모두 팔 (손목이 굵어지는 곳에 몸통 뼈가 섞이지 않게)
+            self.arm(W, x, y, d, lambda r, t: np.maximum(S_(ARM_R(t) + 7, ARM_R(t) + 1.5, r), far))
+            self.legs(W, x, y, d)
+            self.fingers(W, x, y, d, np.where(of('skin') & ~of('palm') & (np.abs(x) > 100), np.round((np.zeros(n) if m.uv is None else m.uv[:, 0]) * 16), 0).astype(int))
+            sh = (np.abs(x) > 34) & (np.abs(x) < 140) & (y > 358) & (y < 480)
+            W = self.soften(m, W, sh, 8.0); self.bare = self.samples(m, W, ((np.abs(x) < 150) & (y > 345) & (y < 520))[tri].all(1))      # 어깨·겨드랑이: 부드럽게. 원피스가 이 무게를 물려받음
+        elif pid in ('face', 'eyeWhite', 'lashes', 'brows', 'mouth'):
+            W[:, I['head']] = 1
+            nk = getattr(m, 'neck', None)
+            if nk is not None:                               # 목: 턱 밑에서 아래로 갈수록 머리 -> 목 -> 가슴. 목둘레에서는 몸통과 같은 식이라 벌어지지 않음
+                V = self.new(n); a3 = S_(366, 349, y); V[:, I['chest']] = 1 - a3; V[:, I['neck']] = a3
+                k = S_(.02, .58, nk)[:, None]; W = W * (1 - k) + V * k
+        elif pid == 'iris':
+            W[np.arange(n), self.lr('eye', x)] = 1
+        elif pid == 'ears':
+            W[:, I['head']] = 1
+            self.mix(W, self.lr('ear', x), S_(106, 132, np.abs(x)))
+        elif pid == 'headdress':
+            W[:, I['head']] = 1
+        elif pid in ('bangC', 'bangL', 'bangR'):
+            W[:, I['head']] = 1
+        elif pid == 'ahoge':                                 # 바보털: 곡선을 따라간 위치
+            W[:, I['head']] = 1
+            c = np.concatenate([[self.bones[I[f'ahoge{i}']].head for i in (1, 2, 3)], [self.bones[I['ahoge3']].tail]])
+            q = curve(c, 80); f = cKDTree(q).query(np.stack([x, y, d], 1))[1] / 79 * 3
+            V = self.new(n); self.chain(V, ['ahoge1', 'ahoge2', 'ahoge3'], f, [0, 1, 2, 3], np.ones(n))
+            k = S_(0, .30, f); W = W * (1 - k)[:, None] + V * k[:, None]
+        elif pid in ('sideL', 'sideR'):                      # 구레나룻: 뺨 옆은 머리에, 어깨로 내려오는 가닥은 사슬에
+            W[:, I['head']] = 1; st = of('hair_lock') & (y > 286)
+            for s, sd in ((1, '.L'), (-1, '.R')):
+                V = self.new(n); self.chain(V, [f'strand{i}{sd}' for i in (1, 2, 3)], y, [290, 330, 364, 410], np.ones(n))
+                k = np.where(st & (x * s > 0), S_(288, 318, y), 0)
+                W = W * (1 - k)[:, None] + V * k[:, None]
+        elif pid == 'hairBack':
+            W[:, I['head']] = 1
+            u, w_ = x / hair.EX(y), (d - hair.EC(y)) / hair.ED(y)
+            aa = np.abs(np.degrees(np.arctan2(u, w_)))
+            aa = np.minimum(aa, 80)
+            k = S_(296, 336, y)
+            V = self.new(n)
+            for j, q in enumerate(HAIR_A):
+                w = np.ones(n)
+                if j > 0:
+                    w = np.where(aa < q, S_(HAIR_A[j - 1], q, aa), w)
+                if j < len(HAIR_A) - 1:
+                    w = np.where(aa >= q, 1 - S_(q, HAIR_A[j + 1], aa), w)
+                if j == 0:
+                    self.chain(V, [f'hair0_{r + 1}' for r in range(5)], y, HAIR_YS, w)
+                else:
+                    for s, sd in ((1, '.L'), (-1, '.R')):
+                        self.chain(V, [f'hair{j}_{r + 1}{sd}' for r in range(5)], y, HAIR_YS, w * ((x * s > 0) | ((x == 0) & (s > 0))))
+            W = W * (1 - k)[:, None] + V * k[:, None]
+        elif pid == 'dress':
+            self.torso(W, y, neck=False)
+            sl = of('sleeve') | (of('frill') & (y < 645) & (np.abs(x) > 100) & (y > 540))
+            rho, t = self.axis_k.query(np.stack([np.abs(x), y, d], 1)); t = self.axis_t[t]
+            r_, R_ = outfit.body_r(x, y, d)
+            sl |= of('lining') & (t > .42) & (rho < outfit.SLV(np.clip(t, -.13, .88)) + 3) & (np.abs(x) > 60) & (r_ > R_ + 3)      # 소매 속 아래쪽은 겉과 같은 식 (치마 안감은 빼고)
+            inner = of('lining') & (np.abs(x) > 34) & (y > 372) & (y < 492) & ~sl
+            # 소매: 그 안쪽 팔 표면과 같은 값 (팔이 옷을 뚫지 않게)
+            ax_, ay_, ad_ = self.onto_arm(x, y, d)
+            V = self.new(n); self.torso(V, ay_, neck=False)
+            self.arm(V, ax_, ay_, ad_, lambda r, q: np.ones(n))
+            # 몸판: 몸통 + 어깨
+            self.mix(W, self.lr('shoulder', x), .7 * S_(22, 56, np.abs(x)) * S_(440, 394, y) * (y < 445))
+            W = np.where(sl[:, None], V, W)
+            free = of('dress', 'sleeve') & (np.abs(x) > 30) & (np.abs(x) < 150) & (y > 366) & (y < 488)
+            if getattr(self, 'bare', None) is not None:      # 어깨·겨드랑이의 천은 같은 쪽을 보는 몸의 무게를 물려받음 (팔을 크게 들어도 몸이 천 밖으로 나오지 않게)
+                i = np.where(free)[0]; ax = np.abs(x[i]); k = (S_(30, 44, ax) * S_(150, 128, ax) * S_(366, 378, y[i]) * S_(488, 462, y[i]))[:, None]
+                W[i] = W[i] * (1 - k) + self.copy_from(m.v[i], m.nrm[i], 1, self.bare) * k; W = self.soften(m, W, free, 4.0)
+            else: W = self.soften(m, W, free, 11.0)
+            self.skirt(W, x, y, d, ~sl & ~inner & (y > 494))
+            # 안감: 맞은편 겉면과 같은 값
+            self.outer = self.samples(m, W, np.isin(tm, [mats.index(q) for q in ('dress', 'sleeve')]))
+            self.under = self.samples(m, W, tm == mats.index('dress'))      # 리본이 얹히는 천 (소매는 빼고)
+            W[inner] = self.copy_from(m.v[inner], m.nrm[inner], -1)
+        elif pid == 'apron':
+            self.torso(W, y, neck=False)
+            low = of('apron') | (of('frill') & (y > 488)) | (of('plain', 'lining') & (y > 503))
+            self.skirt(W, x, y, d, low)
+            top = ~low & (y < 452) & ~of('ribbon')           # 가슴판·끈·어깨 프릴: 바로 아래 원피스를 따라감
+            if getattr(self, 'outer', None) is not None:
+                i = np.where(top)[0]
+                k = S_(452, 436, y[i])[:, None]
+                C = self.copy_from(m.v[i], None, 0)
+                h = S_(60, 98, np.abs(x[i])) * .85           # 박음선은 어깨에 붙어 있고 프릴 끝만 소매에 밀려 올라감
+                for nm in ('arm', 'elbow'):
+                    j = self.lr(nm, x[i]); r = np.arange(len(i))
+                    mv = C[r, j] * (1 - h); C[r, j] -= mv; C[r, self.lr('shoulder', x[i])] += mv
+                W[i] = W[i] * (1 - k) + C * k
+                W = self.soften(m, W, top & (np.abs(x) > 40), 9.0)
+            rb = of('ribbon')
+            if rb.any():                                     # 허리 리본: 매듭은 허리에, 고리와 꼬리는 바로 밑의 치마 천과 똑같이 움직여 천에 파고들지 않음
+                W[rb] = 0; W[rb, I['hips']] = .35; W[rb, I['spine']] = .65; i = np.where(rb)[0]
+                C = self.copy_from(m.v[i], None, 0, self.under); tl = (y[i] > 517) & (d[i] > 905 + (y[i] - 505) * .42)
+                V = self.new(len(i)); V[np.arange(len(i)), self.lr('bow1', x[i])] = 1; self.mix(V, self.lr('bow2', x[i]), S_(556, 580, y[i]))
+                gap = self.under[0].query(m.v[i])[0] / SXY; sw = (RIB_SWAY * S_(523, 556, y[i]) * S_(1.5, 7.5, gap))[:, None]      # 꼬리 자체의 흔들림이 차지하는 몫 (페이지와 GLB). 천에 가까운 점일수록 천을 그대로 따라감
+                k = np.where(tl, S_(517, 538, y[i]), np.maximum(.9 * S_(10, 44, np.abs(x[i])), 1 - S_(1.5, 7, gap)))[:, None]
+                W[i] = W[i] * (1 - k) + np.where(tl[:, None], C * (1 - sw) + V * sw, C) * k
+        elif pid in ('socks', 'shoes'):
+            self.torso(W, y); self.legs(W, x, y, d)
+            if pid == 'shoes':                               # 단단한 신발: 앞코만 살짝 꺾임
+                W[:] = 0
+                W[np.arange(n), self.lr('foot', x)] = 1
+                self.mix(W, self.lr('toe', x), S_(826, 806, d))
+        elif pid == 'chest':
+            W[:, I['chest']] = 1
+        elif pid == 'skirtRibbons':                          # 점마다 바로 밑의 치마 천과 같은 가중치
+            W[:] = self.copy_from(m.v, None, 0, self.under)
+        elif pid == 'tail':
+            W[:, I['hips']] = 1
+            q = _tail_curve()(np.linspace(0, 1, 300))
+            f = cKDTree(q).query(np.stack([x, y, d], 1))[1] / 299
+            V = self.new(n); self.chain(V, [f'tail{i + 1}' for i in range(6)], f, TAIL_F, np.ones(n))
+            k = S_(.0, .12, f)
+            W = W * (1 - k)[:, None] + V * k[:, None]
+            up, dn = (self.bones[I[q_]] for q_ in ('fluke1', 'fluke2'))
+            for b in (up, dn):
+                e = b.tail - b.head
+                u = ((np.stack([x, y, d], 1) - b.head) @ e) / (e @ e)
+                lat = x * np.sign(b.tail[0])
+                self.mix(W, np.full(n, I[b.name]), S_(.12, .50, u) * S_(6, 30, lat) * (f > .9))
+        else:
+            raise KeyError(pid)
+        # 같은 자리 점은 같은 가중치 (이음매가 벌어지지 않게)
+        key = np.round(m.v * 20000).astype(np.int64)
+        _, inv = np.unique(key, axis=0, return_inverse=True); inv = inv.reshape(-1)
+        A = np.zeros((inv.max() + 1, W.shape[1])); np.add.at(A, inv, W)
+        W = A[inv]
+        W /= np.maximum(W.sum(1, keepdims=True), 1e-9)
+        return W
+
+
+def top4(W):
+    """영향이 큰 뼈 4개만 -> (뼈 번호, 가중치)"""
+    i = np.argsort(-W, 1)[:, :4]
+    w = np.take_along_axis(W, i, 1)
+    w[w < .012] = 0
+    w /= np.maximum(w.sum(1, keepdims=True), 1e-9)
+    i[w == 0] = 0
+    return i, w
+
+
+# ---------------------------------------------------------------- 자세
+def rot(axis, deg):
+    a = unit(np.asarray(axis, float)); t = np.radians(deg)
+    K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + np.sin(t) * K + (1 - np.cos(t)) * K @ K
+
+
+def between(u, v):
+    """방향 u 를 v 로 돌리는 회전"""
+    u, v = unit(np.asarray(u, float)), unit(np.asarray(v, float))
+    c = np.cross(u, v); s = np.linalg.norm(c)
+    return np.eye(3) if s < 1e-9 else rot(c / s, np.degrees(np.arctan2(s, u @ v)))
+
+
+def pose(skin, R):
+    """R: {뼈 이름: 부모 기준 3x3 회전(월드 축)} -> 뼈마다 4x4 (기본 자세 -> 새 자세)"""
+    M = []
+    for i, b in enumerate(skin.bones):
+        T = np.eye(4)
+        h = skin.head[i]
+        r = R.get(b.name, np.eye(3))
+        T[:3, :3] = r; T[:3, 3] = h - r @ h
+        M.append(T if b.parent is None else M[skin.id[b.parent]] @ T)
+    return np.array(M)
+
+
+def arm_pose(skin, down):
+    """팔 전체를 수평에서 down 도 내린 자세로 (0 = T 자세). 손가락은 팔 방향으로 펴고 손바닥은 아래로"""
+    R = {}
+    for s, t in ((1, '.L'), (-1, '.R')):
+        g = np.array([s * np.cos(np.radians(down)), -np.sin(np.radians(down)), 0])
+        P = lambda n: skin.head[skin.id[n + t]]
+        hand_end = (P('middle1') + P('ring1')) / 2
+        up, lo, ha = P('elbow') - P('arm'), P('hand') - P('elbow'), hand_end - P('hand')
+        a = between(up, g)
+        b = between(a @ lo, g)
+        c = between(b @ a @ ha, g)
+        up = c @ b @ a @ (body.hand_frame()[3] * [s, 1, 1]); to = np.array([0, 1.0, 0]); to = unit(to - g * (to @ g)); c = between(up - g * (up @ g), to) @ c      # 손등이 정확히 위를 보게 (유니티·MMD 의 손바닥 기준과 같게)
+        R['arm' + t] = a; R['elbow' + t] = a.T @ b @ a; R['hand' + t] = (b @ a).T @ c @ (b @ a)
+    return R
+
+
+def drawing_pose(view, skin=None):
+    """원본 삼면도는 그림마다 꼬리 자세가 다름. 보기(front/side/back)마다 {뼈: (부모 기준 회전, 이동)}.
+    꼬리 각도(data/tailpose.json)는 tools/tailfit.py 가 그림의 윤곽에 맞춰 찾은 값. 후면 그림은 꼬리가 치마 위에 그려져 있지만,
+    사용자 요청대로 치마 속을 지나 밑단 아래로만 나오게 함"""
+    J = json.load(open('data/tailpose.json'))[view]
+    rv = lambda v: rot(v, np.degrees(np.linalg.norm(v))) if np.linalg.norm(v) > 1e-9 else np.eye(3)
+    R = {n: (rv(np.array(v)), np.zeros(3)) for n, v in J.items() if n != 'shift'}
+    I = np.eye(3); skin = skin or Skin()
+    if view == 'side':
+        R['ahoge1'] = (rot([0, 1, 0], 35), np.zeros(3))
+        R['leg.R'] = (rot([1, 0, 0], -1.8), np.zeros(3))      # 먼 쪽 다리가 살짝 앞으로 보임
+        P = lambda n, k=0: W3(getattr(skin.bones[skin.id[n]], 'tail' if k else 'head'))
+        th, fi = unit(P('thumb3.L', 1) - P('thumb1.L')), unit(P('middle3.L', 1) - P('middle1.L'))
+        R['thumb1.L'] = (between(th, unit(fi * .85 + th * .15)), np.zeros(3))      # 엄지를 손에 붙임
+        for s, t in ((1, '.L'), (-1, '.R')):                 # 꼬리에 들린 치마 뒤
+            for j, a in ((3, -3), (4, -6)):
+                f = np.radians(SKIRT_A[j - 1]) * s; R[f'skirt{j}_1{t}'] = (rot([np.cos(f), 0, -np.sin(f)], a), np.zeros(3))
+        R['skirt5_1'] = (rot([-1, 0, 0], -7), np.zeros(3))
+    if view in ('front', 'back'):                             # 그림의 손은 조금 더 벌어지고 아래로 처짐
+        for s, t in ((1, '.L'), (-1, '.R')):
+            R['elbow' + t] = (rot([0, 0, 1], 3.0 * s), np.zeros(3)); R['hand' + t] = (rot([0, 0, 1], -12.0 * s), np.zeros(3))
+    if view == 'front':
+        R['leg.R'] = (rot([0, 0, 1], -1.7), np.zeros(3))
+    if view == 'back':
+        R['tail1'] = (R['tail1'][0], np.array(J['shift']))
+        R['ahoge1'] = (rot([0, 1, 0], 180), np.array([.41, 0, .24]))      # 뿌리 쪽은 머리띠 프릴 뒤에 가려지게
+    return R
+
+
+def deform(v, idx, w, M):
+    h = np.concatenate([v, np.ones((len(v), 1))], 1)
+    return sum(w[:, k:k + 1] * np.einsum('nij,nj->ni', M[idx[:, k], :3], h) for k in range(4))
+
+
+def deform_n(n, idx, w, M):
+    return unit(sum(w[:, k:k + 1] * np.einsum('nij,nj->ni', M[idx[:, k], :3, :3], n) for k in range(4)))
+
+
+def rebase(v, n, idx, w, M, keep=(.6, .1, 388, 416)):
+    """다른 기준 자세(T 자세, A 자세)로 저장할 점과 법선.
+    deform 으로 옮긴 자리를 저장하면, 팔을 도로 내릴 때 두 번 섞이면서 어깨처럼 무게가 나뉜 자리가 오그라들어 천이 뒤집힘.
+    거꾸로 푼 자리를 저장하면 팔을 원래 각도로 내렸을 때 원래 모양이 그대로 나오지만, 팔을 들면 그 자리가 부풂.
+    keep: 거꾸로 푼 자리를 쓰는 몫. (어깨 위, 그 아래, 바뀌기 시작하는 높이, 끝나는 높이) 어깨 위는 내린 팔에, 옆구리 쪽은 든 팔에 맞춤"""
+    B = np.linalg.inv(M); A = sum(w[:, k, None, None] * B[idx[:, k]] for k in range(4)); A = A / A[:, 3:4, 3:4]
+    p, q = np.linalg.solve(A[:, :3, :3], (v - A[:, :3, 3])[..., None])[..., 0], unit(np.linalg.solve(A[:, :3, :3], n[..., None])[..., 0])
+    a, b, y0, y1 = keep; k = (b + (a - b) * S_(y1, y0, px(v)[1]))[:, None]
+    return p * k + deform(v, idx, w, M) * (1 - k), unit(q * k + deform_n(n, idx, w, M) * (1 - k))
