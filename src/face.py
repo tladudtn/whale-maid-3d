@@ -239,17 +239,21 @@ def under(x, d):
     return lo
 
 
+# 목 고리의 자리 (턱 밑의 오목한 곡선, 그 아래 목 옆면): 고리 수마다 곡선에서 가장 덜 벗어나는 자리를 찾아 둔 것 (웹·MMD .30px, VRChat .62px)
+NECK_AT = {True: ((0, .2, .425, .625, .825), (.012, .175, .338, .412, .538, .688, 1.0)), False: ((0, .3, .625, .9), (.162, .4, .625, 1.0))}
+
+
 def neck_rings(th, hi):
-    """목의 고리들 [(점, 3) px]. th: 고리 위 점의 방향 (0 앞, + 왼쪽). 첫 고리는 머리 아랫면 위에 있고, 마지막 고리는 속옷 목둘레선 바로 아래"""
+    """목의 고리들 [(점, 3) px], 고리마다 목을 따라 내려간 정도 (0 머리 아랫면, 1 목둘레 속). th: 고리 위 점의 방향 (0 앞, + 왼쪽). 마지막 고리는 속옷 목둘레선 바로 아래"""
     import body
     c = (1 - np.cos(th)) / 2; deg = np.degrees(np.arccos(np.cos(th)))
     r0 = np.interp(deg, [0, 45, 90, 135, 180], [27.5, 28.5, 30, 36, 42]); y1 = np.interp(deg, [0, 40, 80, 180], [345.0, 342.5, 337.5, 336.0])      # 오목한 곡선이 시작하는 자리(축에서의 거리)와 목에 닿는 높이
-    ax = 849.8; L = body.neck_line(th, y1, 11 if hi else 4); D = np.stack([np.sin(th), -np.cos(th)], 1)
+    ax = 849.8; ts, qs = NECK_AT[hi]; L = body.neck_line(th, y1, [0, .1, *qs]); D = np.stack([np.sin(th), -np.cos(th)], 1)
     up = lambda r: np.concatenate([D[:, :1] * r[:, None], under(D[:, 0] * r, ax + D[:, 1] * r)[:, None], ax + D[:, 1:] * r[:, None]], 1)
     P0, P1 = up(r0), L[:, 0]; T0, T1 = unit(up(r0 - 1.0) - P0), unit(L[:, 1] - L[:, 0]); k = np.linalg.norm(P1 - P0, axis=1)[:, None] * 1.15; out = []
-    for t in ((0, .11, .23, .36, .50, .66, .83) if hi else (0, .34, .68)):      # 에르미트 곡선: 머리 아랫면과 목 옆면에 모두 매끈하게 닿음
+    for t in ts:                                             # 에르미트 곡선: 머리 아랫면과 목 옆면에 모두 매끈하게 닿음
         out.append(P0 * (2 * t ** 3 - 3 * t ** 2 + 1) + T0 * k * (t ** 3 - 2 * t ** 2 + t) + P1 * (3 * t ** 2 - 2 * t ** 3) + T1 * k * (t ** 3 - t ** 2))
-    return out + [L[:, i] for i in range(L.shape[1])]
+    return out + [L[:, i] for i in range(2, L.shape[1])], [np.interp(t, (0, .11, .23, .36, .50, .66, .83, 1), range(8)) / 17 for t in ts] + [(7 + 10 * q) / 17 for q in qs]
 
 
 def disc(a, b):
@@ -366,13 +370,12 @@ class _Net:
 
 def head_mesh():
     hi = DETAIL >= .5                                        # MMD 까지는 자세한 얼굴, VRChat 만 가벼운 얼굴
-    mid = hi and os.environ.get('FACE') != 'hi'              # 자세한 얼굴의 고리는 그대로 두고 칸만 조금 넓힌 것 (모양 차이 0.1px 안팎)
-    NU, NV, ND = (32, 36, 11) if mid else (40, 48, 15) if hi else (26, 26, 8)
+    # 가로, 세로, 앞뒤 칸 수. KT: 여기까지는 얼굴과 같은 촘촘함, 바로 뒤 한 줄에서 네 칸이 두 칸으로 줄고 뒤통수는 절반 (머리카락에 덮이는 자리)
+    NU, NV, ND, KT = (32, 32, 8, 3) if hi else (26, 24, 7, 2)
     # 앞면 격자에서 고리로 바꿀 자리 (칸 번호)
-    BL = dict(eyeL=((2, 12), (18, 28)), eyeR=((20, 30), (18, 28)), nose=((14, 18), (22, 26)), mouth=((11, 21), (28, 34))) if mid else \
-        dict(eyeL=((3, 15), (26, 38)), eyeR=((25, 37), (26, 38)), nose=((18, 22), (31, 35)), mouth=((14, 26), (38, 44))) if hi else \
-        dict(eyeL=((2, 9), (13, 21)), eyeR=((17, 24), (13, 21)), nose=((11, 15), (16, 20)), mouth=((9, 17), (21, 25)))
-    NK = ((10, 22), (2, 9)) if mid else ((12, 28), (3, 12)) if hi else ((9, 17), (2, 6))    # 아랫면에서 목이 나오는 자리 (가로 칸, 앞뒤 칸)
+    BL = dict(eyeL=((2, 12), (14, 24)), eyeR=((20, 30), (14, 24)), nose=((14, 18), (18, 22)), mouth=((11, 21), (24, 30))) if hi else \
+        dict(eyeL=((2, 9), (11, 19)), eyeR=((17, 24), (11, 19)), nose=((11, 15), (14, 18)), mouth=((9, 17), (19, 23)))
+    NK = ((10, 22), (2, 6)) if hi else ((9, 17), (1, 5))      # 아랫면에서 목이 나오는 자리 (가로 칸, 앞뒤 칸)
     N = _Net(); ids = {}; RIM = 2 if TRACK else 0; NECKM = 2 + TRACK      # 눈 속 면, 목의 재질 번호
 
     def g(i, j, k):
@@ -387,19 +390,30 @@ def head_mesh():
     def q(*a):
         N.q.append(a); N.m.append(0)
     hole = lambda i, j: any(a[0] <= i < a[1] and b[0] <= j < b[1] for a, b in BL.values())
-    J = lambda j: NV - j                                     # 위에서 아래로 세도 되게 (격자 점은 아래가 +)
     for i in range(NU):
         for j in range(NV):
-            if not hole(i, j):
-                q(g(i, j, 0), g(i, j + 1, 0), g(i + 1, j + 1, 0), g(i + 1, j, 0))
-            q(g(i, j, ND), g(i + 1, j, ND), g(i + 1, j + 1, ND), g(i, j + 1, ND))
-        for k in range(ND):
-            q(g(i, 0, k), g(i + 1, 0, k), g(i + 1, 0, k + 1), g(i, 0, k + 1))
-            if not (NK[0][0] <= i < NK[0][1] and NK[1][0] <= k < NK[1][1]): q(g(i, NV, k + 1), g(i + 1, NV, k + 1), g(i + 1, NV, k), g(i, NV, k))
-    for j in range(NV):
-        for k in range(ND):
-            q(g(NU, j, k), g(NU, j + 1, k), g(NU, j + 1, k + 1), g(NU, j, k + 1))
-            q(g(0, j, k + 1), g(0, j + 1, k + 1), g(0, j + 1, k), g(0, j, k))
+            if not hole(i, j): q(g(i, j, 0), g(i, j + 1, 0), g(i + 1, j + 1, 0), g(i + 1, j, 0))
+    # 앞면 둘레를 도는 띠: 목 왼쪽 끝에서 시작해 아래 -> 오른쪽 -> 위 -> 왼쪽. [(둘레 번호, 앞뒤 번호, 네 점)]
+    (n0, n1), (k0, k1) = NK
+    ring = [(i, NV) for i in range(n0, NU)] + [(NU, j) for j in range(NV, 0, -1)] + [(i, 0) for i in range(NU, 0, -1)] + [(0, j) for j in range(NV)] + [(i, NV) for i in range(n0)]
+    M = len(ring); at = lambda s, k: (*ring[s % M], k); band = []; assert M % 4 == 0 and (n1 - n0) % 4 == 0
+    for k in range(KT): band += [(s, k, (at(s, k + 1), at(s + 1, k + 1), at(s + 1, k), at(s, k))) for s in range(M)]
+    for s in range(0, M, 4):                                 # 네 칸 -> 두 칸 (사각형 여섯)
+        t, c, b = [at(s + a, KT) for a in range(5)], [at(s + a, KT + .5) for a in (1, 2, 3)], [at(s + a, KT + 1) for a in (0, 2, 4)]
+        band += [(s, KT, x) for x in ((b[0], c[0], t[1], t[0]), (c[0], c[1], t[2], t[1]), (c[1], c[2], t[3], t[2]), (c[2], b[2], t[4], t[3]), (b[0], b[1], c[1], c[0]), (b[1], b[2], c[2], c[1]))]
+    for k in range(KT + 1, ND): band += [(s, k, (at(s, k + 1), at(s + 2, k + 1), at(s + 2, k), at(s, k))) for s in range(0, M, 2)]
+    neck_ = [x for s, k, x in band if s < n1 - n0 and k0 <= k < k1]      # 목이 나오는 자리의 칸: 떼어 두었다가 목 아래 끝을 막는 데 씀
+    for s, k, x in band:
+        if not (s < n1 - n0 and k0 <= k < k1): q(*(g(*p) for p in x))
+    # 뒷면: 둘레 점을 하나 걸러 이은 바둑판. 네 귀퉁이는 가장 가까운 점 (없으면 옆면 쪽)
+    rb = NU - n0; rt = rb + NV; lt = rt + NU; lb = lt + NV; rb += rb % 2; rt -= rt % 2; lt += lt % 2; lb -= lb % 2; na, nb_ = (lt - rt) // 2, (rt - rb) // 2; assert (rb + M - lb) // 2 == na and (lb - lt) // 2 == nb_
+
+    def back(a, b):
+        edge = ring[lt - 2 * a] if b == 0 else ring[(lb + 2 * a) % M] if b == nb_ else ring[lt + 2 * b] if a == 0 else ring[rt - 2 * b] if a == na else None
+        if edge: return g(*edge, ND)
+        u, v = a / na, b / nb_; return g(ring[lt - 2 * a][0] * (1 - v) + ring[(lb + 2 * a) % M][0] * v, ring[lt + 2 * b][1] * (1 - u) + ring[rt - 2 * b][1] * u, ND)
+    for a in range(na):
+        for b in range(nb_): q(back(a, b), back(a + 1, b), back(a + 1, b + 1), back(a, b + 1))
     nb = len(N.p)                                            # 여기까지는 방향, 이 뒤로는 px 자리
     dirs = np.array(N.p)
     P = np.zeros((nb, 3)); P[:] = project(dirs)
@@ -498,26 +512,29 @@ def head_mesh():
             N.q.append((idx[(i, j)], idx[(i, j + 1)], idx[(i + 1, j + 1)], idx[(i + 1, j)])); N.m.append(1)
 
     # ---- 목: 머리 아랫면의 고리 -> 오목하게 이어지는 턱 밑·목덜미 -> 목 -> 목둘레 속 -> 막음
-    (i0, i1), (k0, k1) = NK
-    per = [(i, k0) for i in range(i1, i0, -1)] + [(i0, k) for k in range(k0, k1)] + [(i, k1) for i in range(i0, i1)] + [(i1, k) for k in range(k1, k0, -1)]
-    dk = lambda i, k: disc((i - i0) / (i1 - i0) * 2 - 1, (k - k0) / (k1 - k0) * 2 - 1); ab = np.array([dk(i, k) for i, k in per]); nk = {}
-    rings_ = neck_rings(np.arctan2(ab[:, 0], -ab[:, 1]), hi); prev = [ids[(i, NV, k)] for i, k in per]
+    per = [(i, k0) for i in range(n1, n0, -1)] + [(n0, k) for k in range(k0, k1)] + [(i, k1) for i in range(n0, n1, 2)] + [(n1, k) for k in range(k1, k0, -1)]
+    dk = lambda i, k: disc((i - n0) / (n1 - n0) * 2 - 1, (k - k0) / (k1 - k0) * 2 - 1); ab = np.array([dk(i, k) for i, k in per]); nk = {}
+    a0 = np.arctan2(ab[:, 0], -ab[:, 1]); th = np.unwrap(a0) * .3 + ((n1 - n0) / 2 - np.arange(len(per))) * 2 * np.pi / len(per) * .7      # 고리 점의 방향: 앞이 조금 더 촘촘
+    rings_, down = neck_rings(th, hi); prev = [ids[(i, NV, k)] for i, k in per]
     for j, R in enumerate(rings_):
         cur = N.add(R); N.ring(prev, cur, NECKM if j > 1 else 0); fixed |= set(cur); prev = cur      # 턱 밑 안쪽부터는 몸과 같은 살 재질 (그늘이 몸과 이어지게)
-        for i in cur: nk[i] = j / (len(rings_) - 1)          # 목을 따라 내려간 정도: 0 머리 아랫면, 1 목둘레 속
-    idx = {ij: v for ij, v in zip(per, prev)}; c = rings_[-1].mean(0)
-    for i in range(i0 + 1, i1):
-        for k in range(k0 + 1, k1):
-            a, b = dk(i, k); r = np.hypot(a, b); m_ = (np.arctan2(ab[:, 0], -ab[:, 1]) - np.arctan2(a, -b) + np.pi) % (2 * np.pi) - np.pi; e_ = rings_[-1][np.argmin(np.abs(m_))]
-            idx[(i, k)] = N.add([c + (e_ - c) * r + [0, 1.2 * (1 - r ** 2), 0]])[0]; fixed.add(idx[(i, k)]); nk[idx[(i, k)]] = 1.0
-    for i in range(i0, i1):
-        for k in range(k0, k1): N.q.append((idx[(i, k + 1)], idx[(i + 1, k + 1)], idx[(i + 1, k)], idx[(i, k)])); N.m.append(NECKM)
+        for i in cur: nk[i] = down[j]
+    idx = {(i, NV, k): v for (i, k), v in zip(per, prev)}; c = rings_[-1].mean(0); new = [p for p in dict.fromkeys(p for x in neck_ for p in x) if p not in idx]
+    for p, v in zip(new, N.add([c + [0, 1.0, 0]] * len(new))): idx[p] = v; fixed.add(v); nk[v] = 1.0
+    nb_ = {p: set() for p in new}
+    for x in neck_:
+        N.q.append(tuple(idx[p] for p in x)); N.m.append(NECKM)
+        for a, b in zip(x, x[1:] + x[:1]): [nb_[p].add(o) for p, o in ((a, b), (b, a)) if p in nb_]
+    for _ in range(150):                                     # 막음면의 안쪽 점은 이웃 평균으로 펴 둠
+        for p in new: N.p[idx[p]] = np.mean([N.p[idx[o]] for o in nb_[p]], 0)
 
     # ---- 고르게 펴기: 고정하지 않은 점만 이웃 평균으로 옮긴 뒤 표면으로 되돌림
     P = np.array(N.p); Q = np.array(N.q); qm = np.array(N.m); n = len(P)
     free = np.setdiff1d(np.arange(n), np.array(sorted(fixed)))
     e_ = np.concatenate([Q[:, [0, 1]], Q[:, [1, 2]], Q[:, [2, 3]], Q[:, [3, 0]]]); e_ = np.unique(np.sort(e_, 1), axis=0)
-    wt = np.ones(len(e_)); deg = np.bincount(e_[:, 0], wt, n) + np.bincount(e_[:, 1], wt, n)
+    half = np.zeros(n, bool); half[[v for p, v in ids.items() if p[2] == KT + .5]] = True
+    wt = np.where(half[e_[:, 0]] != half[e_[:, 1]], .42, 1.0)          # 칸이 줄어드는 줄이 다른 줄만큼 넓어지게
+    deg = np.bincount(e_[:, 0], wt, n) + np.bincount(e_[:, 1], wt, n)
     P[free] = project(unit(P[free] - O))
     for it in range(140):
         s = np.stack([np.bincount(e_[:, 0], wt * P[e_[:, 1], a], n) + np.bincount(e_[:, 1], wt * P[e_[:, 0], a], n) for a in range(3)], 1)
@@ -530,7 +547,7 @@ def head_mesh():
             q_ = np.abs(R2[i] - R[i]).max(1) > 1e-6; P[np.array(chain[i])[q_]] = S(R2[i][q_])
     to3 = lambda p: H(p[:, 0] + CX, p[:, 1], p[:, 2])
     v = to3(P)
-    m = Mesh(v, Q, mat='skin_face', name='head')
+    m = Mesh(v, Q, mat='skin_face', name='head'); m.asis = True      # 칸 수를 여기서 정했으므로 더 줄이지 않음
     m.tm, m.mats = np.repeat(qm, 2), ['skin_face', 'mouth_in'] + ['skin_rim'] * TRACK + ['neck']
     if volume(m) < 0:
         m.flip()

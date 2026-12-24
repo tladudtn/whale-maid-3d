@@ -28,7 +28,7 @@ def bone_name(n):
     if n == 'root':
         return 'Root'
     s = {'.L': '_L', '.R': '_R'}.get(n[-2:], ''); b = n[:-2] if s else n
-    for a, c in (('hair', 'HairBack'), ('strand', 'HairSide'), ('ahoge', 'Ahoge'), ('skirt', 'Skirt'), ('bow', 'WaistRibbon'), ('tail', 'Tail'), ('fluke', 'TailFin'), ('ear', 'Ear')):
+    for a, c in (('hair', 'HairBack'), ('strand', 'HairSide'), ('ahoge', 'Ahoge'), ('skirt', 'Skirt'), ('bow0', 'WaistRibbon'), ('bowl', 'WaistRibbonLoop'), ('bow', 'WaistRibbon'), ('tail', 'Tail'), ('fluke', 'TailFin'), ('ear', 'Ear')):
         if b.startswith(a):
             return c + b[len(a):] + s
     return n
@@ -83,7 +83,7 @@ def posed(C, K, down=0.0):
 
 
 def trim(K, out, head, tail):
-    """허리 리본 뼈에 붙은 점이 하나도 없으면(경량판의 허리 리본은 치마 뼈를 따라감) 그 뼈를 뺌"""
+    """허리 리본 뼈에 붙은 점이 하나도 없으면(앞치마 없이 내보낼 때) 그 뼈를 뺌"""
     b = [i for i, q in enumerate(K.bones) if q.name.startswith('bow')]
     if not b or any((np.isin(m['bi'], b) & (m['bw'] > 0)).any() for _, m in out): return head, tail
     keep = np.array([i for i in range(len(K.bones)) if i not in b]); to = np.zeros(len(K.bones), int); to[keep] = np.arange(len(keep))

@@ -86,8 +86,6 @@ def skeleton():
             q = [to(outfit.skirt_pos(np.radians(a) * s, tt, 0.0, 0.0)) for tt in SKIRT_T]
             for i in range(3):
                 add(f'skirt{k + 1}_{i + 1}' + t, 'hips' if i == 0 else f'skirt{k + 1}_{i}' + t, q[i], q[i + 1], 'skirt')
-        q = np.array([(6, 516, 918), (30, 565, 953), (55, 617, 991)], float) * m
-        add('bow1' + t, 'hips', q[0], q[1], 'ribbon'); add('bow2' + t, 'bow1' + t, q[1], q[2], 'ribbon')
     q = [to(hair.env(0, np.array([y]), np.array([-14.0]))[0]) for y in HAIR_YS]      # 가운데도 리본 바깥으로 그대로 내려옴
     for i in range(len(q) - 1):
         add(f'hair0_{i + 1}', 'head' if i == 0 else f'hair0_{i}', q[i], q[i + 1], 'hair')
@@ -96,6 +94,12 @@ def skeleton():
     a = np.array([(-24, 104, hair.AHOGE_D(814.5)), (-27.4, 68, hair.AHOGE_D(799.8)), (-2, 38.5, hair.AHOGE_D(834)), (42, 59.5, hair.AHOGE_D(880.2))], float)
     for i in range(3):
         add(f'ahoge{i + 1}', 'head' if i == 0 else f'ahoge{i}', a[i], a[i + 1], 'hair')
+    # 허리 리본: 매듭(bow0)은 벨트에 붙어 가고(가슴 관절에 머리를 두고 가슴 회전의 BOW_TIE 만큼만 돎), 고리(bowl)는 통째로, 꼬리(bow1~3)는 세 마디로 따로 흔들림
+    add('bow0', 'spine', (0, 482, 848), outfit.BOW, 'knot')
+    for s, t in ((1, '.L'), (-1, '.R')):
+        q = outfit.tail_mid(s, np.linspace(0, 1, 4))
+        for i in range(3): add(f'bow{i + 1}{t}', f'bow{i}' + (t if i else ''), q[i], q[i + 1], 'ribbon')
+        add('bowl' + t, 'bow0', outfit.BOW, (62 * s, 540, 934), 'ribbon')      # 끝: 고리의 바깥쪽 아래 모서리
     return B_
 
 
@@ -120,16 +124,27 @@ def front_wall(P, K, step=10.0, nx=13, ys=(336.0, 456.0)):
 
 ARM_R = lambda t: np.interp(t, [0, .3, .5, .72, 1.03], [19.6, 18.2, 17.5, 16.4, 14.4])     # 팔 굵기 (반지름 px)
 FINGERS = body.FINGERS
-RIB_SWAY = .75 if DETAIL >= 1 else 0.0                       # 허리 리본 꼬리가 천과 따로 흔들리는 몫. MMD 와 VRChat 판은 치마 천을 그대로 따라감
+BOW_TIE = float(S_(514, 462, 500))                           # 매듭이 붙은 자리(뒤 가운데, y 500)의 벨트가 가슴뼈를 따르는 몫. 나머지는 등뼈
 
 
 def ribbon_lay(K):
-    """허리 리본 뼈의 끝이 얹힌 치마 천: {뼈 번호: 가중치 [[뼈, 무게]], 천의 바깥 방향}. 페이지의 흔들림 계산이 씀"""
-    out = {}
-    for b in K.bones:
-        if b.kind != 'ribbon': continue
-        p = W3(b.tail)[None]; w = K.copy_from(p, None, 0, K.under)[0]; j = np.argsort(-w)[:6]; j = j[w[j] > .01]; w = w[j] / w[j].sum(); near, near6, _ = K.under; n = unit(near6.data[near.query(p, k=12)[1][0], 3:].mean(0))
-        out[K.id[b.name]] = dict(w=[[int(a), round(float(q), 4)] for a, q in zip(j, w)], n=np.round(n, 4).tolist())
+    """페이지가 허리 리본을 흔들 때 쓰는 것. 리본은 치마 천의 무게를 섞지 않은 단단한 조각이라, 치마가 올라오면 조각을 통째로 밀어냄
+    tie: [가슴뼈, 매듭이 가슴 회전을 따르는 몫], grid: 리본 밑 치마 겉면 [줄, 칸], cloth: 그 점마다 [x, y, z, 뼈, 무게, ...]
+    on: {뼈 번호: b 조각의 폭 방향, pts 치마에 닿는지 볼 점 [x, y, z, 치마에서 띄울 거리], w 꼬리 마디의 끝이 얹힌 천의 무게 [[뼈, 무게]]}"""
+    def cloth(a, t):                                         # 치마 겉면의 자리와 무게 (dress 와 같은 식)
+        v = outfit.skirt_pos(a, t).reshape(-1, 3); x, y, d = px(v); W = K.new(len(v)); K.torso(W, y, neck=False); K.skirt(W, x, y, d, y > 494); return v, *top4(W)
+    a, t = np.meshgrid(np.radians(np.linspace(128, 232, 14)), np.linspace(.05, .95, 11)); C, ci, cw = cloth(a, t); A, T = np.meshgrid(np.radians(np.linspace(120, 240, 241)), np.linspace(.02, 1, 200)); F, fi, fw = cloth(A, T); near = cKDTree(F)
+    r = lambda x, n=4: np.round(np.asarray(x, float), n).tolist(); pair = lambda i, w: [[int(q), round(float(k), 4)] for q, k in zip(i, w) if k > 0]
+    out = dict(tie=[K.id['chest'], round(BOW_TIE, 4)], grid=list(a.shape), cloth=[r(p) + sum(pair(i, w), []) for p, i, w in zip(C, ci, cw)], on={}); L, R_, _, _, *tl = outfit.back_bow()
+    for m, tail, sd in ((L, 0, '.L'), (R_, 0, '.R'), (tl[0], 1, '.L'), (tl[1], 1, '.R')):
+        G = m.v[:int(np.prod(m.grid))].reshape(*m.grid, 3); gap = near.query(G.reshape(-1, 3))[0].reshape(m.grid)
+        if not tail:                                         # 고리: 치마 쪽 겉면에서 길이마다 치마에 가장 가까운 점과 아래 모서리
+            G, gap = G[0], gap[0]; n = G.shape[1]; c = [(gap[:, j].argmin(), j) for j in np.linspace(.18, 1, 6) * (n - 1) // 1 for j in [int(j)]] + [(G[:, j, 1].argmin(), j) for j in np.linspace(.4, 1, 4) * (n - 1) // 1 for j in [int(j)]]; b = K.id['bowl' + sd]
+            out['on'][b] = dict(b=[0, 0, -1], pts=[r([*G[q], min(.75 * gap[q], .02)]) for q in dict.fromkeys(c)]); continue
+        k = int(gap[1].mean() < gap[0].mean()); G, gap = G[k], gap[k]; n, w = gap.shape; f = np.linspace(0, 1, n)      # 치마 쪽 겹
+        for j in range(3):
+            b = K.id[f'bow{j + 1}{sd}']; tip = W3(K.bones[b].tail); q = near.query(tip)[1]; rows = [int(round(x * (n - 1))) for x in (np.linspace(j, j + 1, 4)[(0 if j == 0 else 1):] / 3)]; e = unit(G[rows[-2], -1] - G[rows[-2], 0]); e = e * np.sign(np.cross(unit(tip - K.head[b]), e) @ (tip - F[q]))
+            out['on'][b] = dict(b=r(e), pts=[r([*G[i, c], min(.7 * gap[i, c], .03)]) for i in rows for c in (0, w // 4, w // 2, 3 * w // 4, w - 1)], w=pair(fi[q], fw[q]))
     return out
 
 
@@ -306,6 +321,14 @@ class Skin:
         w /= w.sum(1, keepdims=True)
         return np.einsum('nk,nkj->nj', w, W[i])
 
+    def frill(self, m, W, k=.4):
+        """어깨 프릴: 박음선은 끈과 가슴판의 가장자리와 똑같이 움직이고, 끝으로 갈수록 밑의 소매를 따라감 (끝에서 k 만큼, 벨트에 닿는 두 끝은 빼고)"""
+        on = np.zeros(len(m.v), bool); on[np.r_[piece(m, 'strap'), piece(m, 'bib')]] = True; seam = self.samples(m, W, on[m.tri()].all(1)); f = np.hanning(27)[1:-1] / np.hanning(27).sum()
+        for L in m.lat:
+            if L['name'] != 'shoulder_frill': continue
+            I = L['I']; S, R, C = I.shape; v = m.v[I].mean(0); A = self.copy_from(v[0], None, 0, seam); B = np.apply_along_axis(lambda c: np.convolve(np.pad(c, 12, mode='edge'), f, 'valid'), 1, self.copy_from(v.reshape(-1, 3), None, 0, self.sleeve).reshape(R, C, -1))      # B: 물결 두 개 폭으로 고르게
+            w = k * np.r_[0, np.linspace(0, 1, R - 1)][:, None, None] ** 1.5 * (S_(.08, .34, np.linspace(0, 1, C)) * S_(.92, .68, np.linspace(0, 1, C)))[:, None]; W[I] = A * (1 - w) + B * w
+
     def bind(self, P):
         """모든 파츠의 뼈 무게를 정함 (m.bi, m.bw). 마지막에 겨드랑이의 몸이 바로 위 천의 무게를 60% 되물려받아, 둘이 거의 같이 움직임"""
         for p in P:
@@ -317,7 +340,7 @@ class Skin:
             for k in range(4): np.add.at(W, (r, m.bi[:, k]), m.bw[:, k])
             on = S_(36, 50, ax) * S_(376, 394, y) * S_(484, 452, y); i = np.where(on > 0)[0]; s = (.6 * on[i] * S_(26, 14, self.outer[0].query(m.v[i])[0] / SXY))[:, None]
             W[i] = W[i] * (1 - s) + self.copy_from(m.v[i], None, 0) * s
-            if self.gusset: s = (.75 * on[i] * S_(8, 5.5, self.gusset[0].query(m.v[i])[0] / SXY))[:, None]; W[i] = W[i] * (1 - s) + self.copy_from(m.v[i], None, 0, self.gusset) * s      # 겨드랑이 속감에 붙은 살갗은 속감을 따라감
+            if self.gusset: s = (.75 * on[i] * S_(11.5, 9, self.gusset[0].query(m.v[i])[0] / SXY))[:, None]; W[i] = W[i] * (1 - s) + self.copy_from(m.v[i], None, 0, self.gusset) * s      # 겨드랑이 속감에 붙은 살갗은 속감을 따라감
             m.bi, m.bw = top4(self.soften(m, W, on > .02, 3.0))
 
     # ---- 파츠별
@@ -371,7 +394,7 @@ class Skin:
             u, w_ = x / hair.EX(y), (d - hair.EC(y)) / hair.ED(y)
             aa = np.abs(np.degrees(np.arctan2(u, w_)))
             aa = np.minimum(aa, 80)
-            k = S_(296, 336, y)
+            k = S_(296, 336, y); k[piece(m, 'scalp')] = 0      # 두상에 붙은 머리는 머리만 따라감
             V = self.new(n)
             for j, q in enumerate(HAIR_A):
                 w = np.ones(n)
@@ -402,13 +425,18 @@ class Skin:
             free = of('dress', 'sleeve') & (np.abs(x) > 30) & (np.abs(x) < 150) & (y > 366) & (y < 488)
             if getattr(self, 'bare', None) is not None:      # 어깨·겨드랑이의 천은 같은 쪽을 보는 몸의 무게를 물려받음 (팔을 크게 들어도 몸이 천 밖으로 나오지 않게)
                 i = np.where(free)[0]; ax = np.abs(x[i]); k = (S_(30, 44, ax) * S_(150, 128, ax) * S_(366, 378, y[i]) * S_(488, 462, y[i]))[:, None]
-                W[i] = W[i] * (1 - k) + self.copy_from(m.v[i], m.nrm[i], 1, self.bare) * k; W = self.soften(m, W, free, 4.0)
-            else: W = self.soften(m, W, free, 11.0)
+                W[i] = W[i] * (1 - k) + self.copy_from(m.v[i], m.nrm[i], 1, self.bare) * k
+            # 소매 머리: 진동둘레 쪽은 어깨에 남고 아래로 갈수록 팔을 따라감. 팔을 들어도 소매가 끈과 어깨 프릴을 덮치지 않고 그 밑에 눌려 있음 (겨드랑이 쪽은 그대로)
+            gus = piece(m, 'gusset'); i = np.setdiff1d(np.where(of('sleeve') & (y < 480) & (np.abs(x) < 150))[0], gus); p = np.stack([np.abs(x), y, d], 1)[i]; rho, j = self.axis_k.query(p); T = unit(np.gradient(self.axis, axis=0))[j]; o = unit(np.array([1.0, 0, 0]) - T * T[:, :1])      # o: 팔의 바깥쪽
+            J, H = self.lr('arm', x[i]), self.lr('shoulder', x[i]); mv = S_(-.6, .1, ((p - self.axis[j]) * o).sum(1) / np.maximum(rho, 1e-6)) * np.maximum(W[i, J] - np.clip((self.axis_t[j] + .25) / .47, 0, 1), 0); W[i, J] -= mv; W[i, H] += mv * .7; W[i, I['chest']] += mv * .3
+            for _ in range(2): W = self.soften(m, W, free, 4.0 if getattr(self, 'bare', None) is not None else 11.0)
+            if getattr(self, 'bare', None) is not None: k = .75 * S_(400, 384, y[gus])[:, None]; W[gus] = W[gus] * (1 - k) + self.copy_from(m.v[gus], None, 0, self.bare) * k      # 어깨 위쪽의 속감은 살갗에 더 붙어 다님
             self.skirt(W, x, y, d, ~sl & ~inner & (y > 494))
             # 안감: 맞은편 겉면과 같은 값
-            gus = np.isin(np.arange(n), piece(m, 'gusset'))[tri].all(1); self.outer = self.samples(m, W, np.isin(tm, [mats.index(q) for q in ('dress', 'sleeve')]) & ~gus)
+            gus = np.isin(np.arange(n), gus)[tri].all(1); self.outer = self.samples(m, W, np.isin(tm, [mats.index(q) for q in ('dress', 'sleeve')]) & ~gus)
             self.gusset = self.samples(m, W, gus) if gus.any() else None
-            self.under = self.samples(m, W, tm == mats.index('dress'))      # 리본이 얹히는 천 (소매는 빼고)
+            self.under = self.samples(m, W, tm == mats.index('dress'))      # 리본, 끈, 가슴판이 얹히는 천 (소매는 빼고)
+            self.sleeve = self.samples(m, W, (tm == mats.index('sleeve')) & ~gus)      # 어깨 프릴이 얹히는 천
             W[inner] = self.copy_from(m.v[inner], m.nrm[inner], -1)
         elif pid == 'apron':
             self.torso(W, y, neck=False)
@@ -416,23 +444,17 @@ class Skin:
             self.skirt(W, x, y, d, low)
             top = ~low & (y < 452) & ~of('ribbon')           # 가슴판·끈·어깨 프릴: 바로 아래 원피스를 따라감
             if getattr(self, 'outer', None) is not None:
-                i = np.where(top)[0]
-                k = S_(452, 436, y[i])[:, None]
-                C = self.copy_from(m.v[i], None, 0)
-                h = S_(60, 98, np.abs(x[i])) * .85           # 박음선은 어깨에 붙어 있고 프릴 끝만 소매에 밀려 올라감
-                for nm in ('arm', 'elbow'):
-                    j = self.lr(nm, x[i]); r = np.arange(len(i))
-                    mv = C[r, j] * (1 - h); C[r, j] -= mv; C[r, self.lr('shoulder', x[i])] += mv
-                W[i] = W[i] * (1 - k) + C * k
-                W = self.soften(m, W, top & (np.abs(x) > 40), 9.0)
+                i = np.where(top)[0]; k = S_(452, 436, y[i])[:, None]
+                W[i] = W[i] * (1 - k) + self.copy_from(m.v[i], None, 0, self.under) * k      # 소매가 아니라 몸판을 따라감: 팔을 움직여도 끈은 어깨에 붙어 있음
+                W = self.soften(m, W, top & (np.abs(x) > 40), 9.0); self.frill(m, W)
             rb = of('ribbon')
-            if rb.any():                                     # 허리 리본: 매듭은 허리에, 고리와 꼬리는 바로 밑의 치마 천과 똑같이 움직여 천에 파고들지 않음
-                W[rb] = 0; W[rb, I['hips']] = .35; W[rb, I['spine']] = .65; i = np.where(rb)[0]
-                C = self.copy_from(m.v[i], None, 0, self.under); tl = (y[i] > 517) & (d[i] > 905 + (y[i] - 505) * .42)
-                V = self.new(len(i)); V[np.arange(len(i)), self.lr('bow1', x[i])] = 1; self.mix(V, self.lr('bow2', x[i]), S_(556, 580, y[i]))
-                gap = self.under[0].query(m.v[i])[0] / SXY; sw = (RIB_SWAY * S_(523, 556, y[i]) * S_(1.5, 7.5, gap))[:, None]      # 꼬리 자체의 흔들림이 차지하는 몫 (페이지와 GLB). 천에 가까운 점일수록 천을 그대로 따라감
-                k = np.where(tl, S_(517, 538, y[i]), np.maximum(.9 * S_(10, 44, np.abs(x[i])), 1 - S_(1.5, 7, gap)))[:, None]
-                W[i] = W[i] * (1 - k) + np.where(tl[:, None], C * (1 - sw) + V * sw, C) * k
+            if rb.any():                                     # 허리 리본: 조각마다 제 뼈만 따름. 치마 천의 무게를 섞으면 치마가 펄럭일 때 천처럼 늘어나고 찌그러지므로 섞지 않음
+                for i in bow_bits(m, rb):
+                    sd = '.L' if x[i].mean() > 0 else '.R'; W[i] = 0
+                    if y[i].max() > 600:                     # 늘어진 꼬리: 세 마디
+                        c = outfit.tail_mid(1 if sd == '.L' else -1, np.linspace(0, 1, 100)); f = cKDTree(c).query(np.stack([x[i], y[i], d[i]], 1))[1] / 99
+                        V = self.new(len(i)); self.chain(V, [f'bow{k}{sd}' for k in (1, 2, 3)], f, [0, 1 / 3, 2 / 3, 1], np.ones(len(i))); W[i] = V
+                    else: W[i, I['bowl' + sd if np.abs(x[i]).max() > 50 else 'bow0']] = 1      # 고리는 통째로 하나. 매듭과 속 매듭은 벨트에 붙어 감
         elif pid in ('socks', 'shoes'):
             self.torso(W, y); self.legs(W, x, y, d)
             if pid == 'shoes':                               # 단단한 신발: 앞코만 살짝 꺾임
@@ -472,6 +494,14 @@ def piece(m, name):
     j = [L['I'].reshape(-1) for L in getattr(m, 'lat', None) or [] if L['name'] == name]; return np.unique(np.concatenate(j)) if j else np.zeros(0, int)
 
 
+def bow_bits(m, on):
+    """허리 리본(점 on)을 이루는 닫힌 조각마다의 점 번호: 고리 둘, 매듭, 속 매듭, 늘어진 꼬리 둘"""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    w = np.unique(np.round(m.v * 20000).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1); t = m.tri(); q = w[t[on[t].all(1)]]; n = len(w)
+    c = connected_components(coo_matrix((np.ones(len(q) * 2), (np.r_[q[:, 0], q[:, 1]], np.r_[q[:, 1], q[:, 2]])), shape=(n, n)), directed=False)[1][w]; return [np.where(c == k)[0] for k in np.unique(c[on])]      # 한 점으로 모인 끝의 겹친 점까지
+
+
 def top4(W):
     """영향이 큰 뼈 4개만 -> (뼈 번호, 가중치)"""
     i = np.argsort(-W, 1)[:, :4]
@@ -497,7 +527,9 @@ def between(u, v):
 
 
 def pose(skin, R):
-    """R: {뼈 이름: 부모 기준 3x3 회전(월드 축)} -> 뼈마다 4x4 (기본 자세 -> 새 자세)"""
+    """R: {뼈 이름: 부모 기준 3x3 회전(월드 축)} -> 뼈마다 4x4 (기본 자세 -> 새 자세). 허리 리본의 매듭(bow0)은 가슴 회전의 BOW_TIE 만큼 저절로 돎"""
+    from scipy.spatial.transform import Rotation
+    if 'chest' in R: R = {'bow0': Rotation.from_rotvec(Rotation.from_matrix(R['chest']).as_rotvec() * BOW_TIE).as_matrix(), **R}
     M = []
     for i, b in enumerate(skin.bones):
         T = np.eye(4)

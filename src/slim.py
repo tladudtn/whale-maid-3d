@@ -201,32 +201,23 @@ def settle(r, m, w, so, sw, area, keep=.12):
 def looseness(m, pid, level='web'):
     """점마다 허용 오차 배율: 스스로 가려진 안쪽, 안감, 머리카락 밑의 뒤통수, 속바지 장식은 넉넉하게"""
     from geo import smooth
-    L = LEVEL[level]; near = L['face'] / L['pos']; n = len(m.v); s = np.ones(n) if getattr(m, 'ao2', None) is None else 1 + 1.3 * smooth(.45, .18, np.asarray(m.ao2, float)); T = m.tri(); tm = np.asarray(m.tm) if getattr(m, 'tm', None) is not None else np.zeros(len(T), int); names = getattr(m, 'mats', None) or [m.mat]
+    L = LEVEL[level]; near = L['face'] / L['pos']; n = len(m.v); s = np.ones(n) if getattr(m, 'ao2', None) is None else 1 + 1.3 * smooth(.45, .18, np.asarray(m.ao2, float)); T = m.tri(); tm = np.asarray(m.tm) if getattr(m, 'tm', None) is not None else np.zeros(len(T), int); names = getattr(m, 'mats', None) or [m.mat]; hid = np.zeros(n, bool)
     for i, nm in enumerate(names):
         k = np.zeros(n, bool); k[T[tm == i]] = True
         if nm == 'lining': s[k] = np.maximum(s[k], 2.4)
+        elif pid == 'base' and nm in ('frill', 'ribbon'): s[k] *= CALM.get(nm, 1.0); hid |= k      # 원피스 속의 장식 (살과 천은 quilt 가 줄을 정함)
         elif getattr(m, 'lat', None) and pid in CLOTH: s[k] *= CALM.get((pid, nm), CALM.get(nm, 1.0))
-        elif pid == 'base': s[k] *= dict(drawers=1.9, plain=1.8, frill=2.2, ribbon=2.2).get(nm, 1.0)      # 원피스 속
     if pid in ('eyeWhite', 'iris', 'lashes', 'brows', 'mouth'): s = np.full(n, near * (.45 if pid == 'iris' else .9))      # 눈과 입은 가장 가까이서 보는 곳. 눈동자의 둥근 테는 더
-    if pid == 'face': x, y, d = np.asarray(m.px, float).T; s = np.maximum(np.minimum(s, 1.4) * near, min(1.9, 1.0 / L['pos'] + .5) * np.maximum(smooth(866, 892, d), smooth(172, 150, y)))      # 앞은 촘촘히, 머리카락에 덮이는 뒤통수와 정수리는 넉넉하게
-    if pid == 'base': x, y = np.abs(m.v[:, 0]) * 100, 945 - m.v[:, 1] * 100; s = s * (1 + .7 * smooth(60, 70, x) * smooth(556, 536, y)) * (1 + .3 * smooth(858, 866, y))      # 소매 속의 팔과 양말·구두 속의 발은 넉넉하게
-    if pid == 'base' and level != 'web': x, y = np.abs(m.v[:, 0]) * 100, 945 - m.v[:, 1] * 100; s = s * (1 - .55 * smooth(112, 122, x) * smooth(500, 512, y) * (y < 660)) * (1 - .4 * smooth(866, 878, y))      # 손과 발은 작으니 더 자세히
     if pid == 'hairBack':
         import hair
         from geo import CH, CHIN, H, NECK_D, unit
         x, y, d = m.v[:, 0] * 100, CHIN + (CH - m.v[:, 1]) * 100, NECK_D - m.v[:, 2] * 100; o = unit(np.stack([x / np.maximum(hair.EX(y), 1) ** 2, 0 * x, -(d - hair.EC(y)) / np.maximum(hair.ED(y), 1) ** 2], 1)); s = np.maximum(s, 1 + .8 * smooth(.05, -.5, (m.nrm * o).sum(1))) * (1 - .42 * smooth(440, 500, y))      # 늘어진 끝은 허공에 뜬 윤곽이라 조금 더 자세히
         if level != 'web': s = s * .85                      # 테두리 선이 가닥마다 그려져 각이 더 잘 보임
-    if pid not in FACE: s = np.minimum(s, dict(web=.022, mmd=.032, vrc=.045)[level] * np.sqrt(patch(m)) * 100 / L['pos'])      # 단추처럼 작은 조각은 크기에 맞춰 (지름 12px 이면 0.25~0.5px 까지)
+    if pid not in FACE: s = np.minimum(s, dict(web=.022, mmd=.032, vrc=.045)[level] * np.where(hid, 2.3, 1) * np.sqrt(patch(m)) * 100 / L['pos'])      # 단추처럼 작은 조각은 크기에 맞춰 (지름 12px 이면 0.25~0.5px 까지). hid: 치마 속의 장식은 덜 자세히
     if pid in ('bangC', 'bangL', 'bangR', 'sideL', 'sideR'): s = s * dict(web=.62, mmd=.55, vrc=.65)[level]      # 얼굴 둘레라 가장 가까이서 봄
     if pid == 'ahoge': s = s * .22                            # 바보털은 허공에 뜬 둥근 윤곽이라 각이 잘 보임
     s = np.minimum(s, L['most'] / L['pos'])                  # 어디서든 옷 두께(2~3px)를 넘게 벗어나지 않음
     return s
-
-
-def seen(m, pid):
-    """얼굴에서 머리카락에 덮이지 않는 앞쪽 점: 눈과 입을 도는 칸을 그대로 두려고 줄이지 않음 (칸 수는 face.head_mesh 가 정함)"""
-    if pid != 'face': return None
-    x, y, d = np.asarray(m.px, float).T; return (d < 868) & (y > 160)
 
 
 def patch(m):
@@ -309,18 +300,32 @@ def bary(p, a, b, c):
     u, v, w = b - a, c - a, p - a; d = lambda x, y: (x * y).sum(1); uu, uv, vv, wu, wv = d(u, u), d(u, v), d(v, v), d(w, u), d(w, v); q = np.maximum(uu * vv - uv * uv, 1e-20); s, t = (vv * wu - uv * wv) / q, (uu * wv - uv * wu) / q; return np.clip(np.stack([1 - s - t, s, t], 1), 0, 1)
 
 
+def asis(m):
+    """고른 격자로 지은 몸과 얼굴: 칸 수를 지을 때 정했으므로 줄이지 않고 그대로 씀"""
+    import copy
+    from geo import normals
+    r = copy.copy(m); T = m.tri(); tm = np.zeros(len(T), int) if getattr(m, 'tm', None) is None else np.asarray(m.tm); o = np.argsort(tm, kind='stable'); r.v, r.q, r.t = m.v.copy(), np.zeros((0, 4), np.int64), T[o].astype(np.int64); r.src = np.arange(len(m.v))
+    if getattr(m, 'tm', None) is not None: r.tm = tm[o]
+    if r.nrm is None: r.nrm = normals(m)
+    return r, dict(면=(len(T), len(T)), 사각형=1.0, 한도대비=0.0, 최대px=0.0, 평균px=0.0)
+
+
 def _one(a):
     """(다른 프로세스에서) 메시 하나 줄이기"""
     import audit
-    m, level, s, near, M, over, hold, like = a
+    m, level, s, near, M, over, like = a
     import lattice
+    if getattr(m, 'asis', None): return asis(m)
+    if getattr(m, 'quilt', None) and not getattr(m, 'lat', None):      # 몸: 판마다 정해 둔 줄만 남김
+        import quilt
+        r = quilt.thin(m, level); assert audit.edges(audit.weld(r)) == (0, 0), (m.name, level, '닫힘이 깨짐'); n = len(r.tri()); return r, dict(면=(len(m.tri()), n), 사각형=1.0, 한도대비=0.0, 최대px=0.0, 평균px=0.0)
     two = lattice.split(m) if getattr(m, 'lat', None) else None
-    if two is not None:                                      # 몸: 살과 천은 예전 방식, 그 위의 프릴·끈·리본은 격자로
-        a, ia, b, ib = two; cutn = lambda x, i: x if x is None or np.ndim(x) == 0 else np.asarray(x)[i]; ra, sa = _one((a, level, cutn(s, ia), cutn(near, ia), M, over, cutn(hold, ia), None)); rb, sb = _one((b, level, cutn(s, ib), cutn(near, ib), M, over, None, None)); ra.src, rb.src = ia[ra.src], ib[rb.src]
+    if two is not None:                                      # 몸: 살과 천은 조각보(quilt), 그 위의 프릴·끈·리본·손발톱은 저마다 격자로
+        a, ia, b, ib = two; cutn = lambda x, i: x if x is None or np.ndim(x) == 0 else np.asarray(x)[i]; ra, sa = _one((a, level, cutn(s, ia), cutn(near, ia), M, over, None)); rb, sb = _one((b, level, cutn(s, ib), cutn(near, ib), M, over, None)); ra.src, rb.src = ia[ra.src], ib[rb.src]
         return lattice.merge(ra, rb, m), dict(sb, 면=tuple(x + y for x, y in zip(sa['면'], sb['면'])), 한도대비=max(sa['한도대비'], sb['한도대비']), 최대px=max(sa['최대px'], sb['최대px']))
     if getattr(m, 'lat', None):                              # 격자로 지은 조각: 줄을 통째로만 뺌
         r, st = lattice.shrink(m, level, s, poses=_PO, mats=M, near=near, like=like, **{k: v for k, v in over.items() if k != 'pair'}); assert audit.edges(audit.weld(r)) == (0, 0), (m.name, '닫힘이 깨짐'); return r, st
-    over = dict(over, hold=hold); r, st = slim(m, level, s, poses=_PO, mats=M, near=near, **over)
+    r, st = slim(m, level, s, poses=_PO, mats=M, near=near, **over)
     if audit.edges(audit.weld(r)) != (0, 0):
         for t in range(6):                                   # 드물게 두 칸의 대각선이 겹치면 허용 오차를 조금 바꿔 다시
             r, st = slim(m, level, s * (.97 - .03 * t), poses=_PO, mats=M, near=near, **over)
@@ -350,7 +355,7 @@ def all(P, level, M, poses='data/slim_pose.npy', rounds=4, say=False, pairs=('vr
             for k, j in twin.items(): N[k] = N[j] = np.minimum(N[k], N[j])
             old = [x for x in st]
             for some in ([k for k in todo if k not in twin], [k for k in todo if k in twin]):
-                some.sort(key=lambda k: -len(A[k].v)); [(B.__setitem__(k, r), st.__setitem__(k, x)) for k, (r, x) in zip(some, pool.imap(_one, [(A[k], level, S[k], N[k], M, over[k], seen(A[k], ids[k]), st[twin[k]]['줄'] if k in twin else None) for k in some]))]
+                some.sort(key=lambda k: -len(A[k].v)); [(B.__setitem__(k, r), st.__setitem__(k, x)) for k, (r, x) in zip(some, pool.imap(_one, [(A[k], level, S[k], N[k], M, over[k], st[twin[k]]['줄'] if k in twin else None) for k in some]))]
             if say and it: print('  ', '; '.join(f'{A[k].name} ' + ' '.join(f'{x[0]} {x[2][0]}x{x[2][1]}->{y[2][0]}x{y[2][1]}' for x, y in zip(old[k]['조각'], st[k]['조각']) if x[2] != y[2]) for k in sorted(todo) if old[k] and '조각' in old[k]))
             for k in todo: base[k] = B[k].v.copy()
             for m, v in zip(B, base): m.v = v.copy()         # 늘 밀기 전 자리에서 다시 시작 (되풀이할수록 자꾸 멀어지지 않게)

@@ -106,7 +106,7 @@ class Mesh:
         m = Mesh(self.v.copy(), self.q.copy(), self.t.copy(), None if self.uv is None else self.uv.copy(), self.col,
                  self.mat, self.name, None if self.nrm is None else self.nrm.copy(), {k: d.copy() for k, d in self.morph.items()}, self.line)
         m.ao = None if self.ao is None else self.ao.copy()
-        for k in ('tm', 'mats', 'sway', 'ao2', 'ao3', 'neck', 'lat', 'grid'):
+        for k in ('tm', 'mats', 'sway', 'ao2', 'ao3', 'neck', 'lat', 'grid', 'asis', 'quilt'):
             if getattr(self, k, None) is not None:
                 setattr(m, k, getattr(self, k))
         return m

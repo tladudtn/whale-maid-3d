@@ -39,8 +39,8 @@ def capdir(m, t, d):
 
 
 # ---------------------------------------------------------------- 나비 리본
-def bow(c, fr, w, h, hk, depth, cell, name, mat='ribbon', droop=0.0, knot=None, tails=(), tail_cell=None, flare=0.12, nu=17, nv=15, knot_cell=None, asym=1.0, sk=0.0, pf=.93, zk=.55):
-    """w: 한쪽 고리 길이, h: 바깥 끝 반높이, hk: 매듭 쪽 반높이. cell: 텍스처 칸 (x0, y0, x1, y1)"""
+def bow(c, fr, w, h, hk, depth, cell, name, mat='ribbon', droop=0.0, knot=None, tails=(), tail_cell=None, flare=0.12, nu=17, nv=15, knot_cell=None, asym=1.0, sk=0.0, pf=.93, zk=.55, dome=False):
+    """w: 한쪽 고리 길이, h: 바깥 끝 반높이, hk: 매듭 쪽 반높이. cell: 텍스처 칸 (x0, y0, x1, y1). zk: 뒤쪽이 부푼 정도 (앞쪽의 몇 배. 높이 -1~1 의 함수도 됨), dome: 매듭의 위아래 끝을 둥글게 닫음"""
     nu, nv = res(nu, 7), res(nv, 7) | 1
     out = []
     box = lambda U, V, q: np.stack([q[0] + (q[2] - q[0]) * U, q[1] + (q[3] - q[1]) * V], -1)
@@ -55,7 +55,7 @@ def bow(c, fr, w, h, hk, depth, cell, name, mat='ribbon', droop=0.0, knot=None, 
         lens = np.clip(1 - v ** 2, 0, 1) ** .55
         fold = .28 * np.exp(-((v - .02) / .16) ** 2) * (1 - smooth(.15, .7, u)) + .16 * np.exp(-((np.abs(v) - .52) / .13) ** 2) * (1 - smooth(.2, .75, u))
         zf = depth * puff * (lens - fold) + depth * .10
-        zb = -depth * zk * puff * lens - depth * .10
+        zb = -depth * (zk(v) if callable(zk) else zk) * puff * lens - depth * .10
         F = np.stack(np.broadcast_arrays(s * x, y, zf), -1)
         K = np.stack(np.broadcast_arrays(s * x, y, zb), -1)
         ring = np.concatenate([F, K[-2:0:-1]], 0)            # v 방향으로 한 바퀴
@@ -80,13 +80,14 @@ def bow(c, fr, w, h, hk, depth, cell, name, mat='ribbon', droop=0.0, knot=None, 
         m.how = dict(share=(re.sub('_[LR]$', '', name) + '_loop', -1)); out.append(m)
     # 매듭
     kw, kh, kd = knot or (w * .16, hk * 1.25, depth * .75)
-    a = np.linspace(-np.pi / 2, np.pi / 2, 9)
-    ny = 7
+    ny = 11 if dome else 7
     yy = np.linspace(-1, 1, ny)[:, None]
     th = np.linspace(0, 2 * np.pi, 21)
     prof_ = (1 - .14 * (1 - yy ** 2)) * (1 - .25 * np.abs(yy) ** 6)
+    close = 1.0
+    if dome: a = yy * np.pi / 2; yy = np.sin(a); close = np.maximum(np.cos(a), 0) ** .5; prof_ = (1 - .14 * (1 - yy ** 2)) * close      # 끝으로 갈수록 오므려 한 점으로 닫음
     X = kw * np.sign(np.sin(th)) * np.abs(np.sin(th)) ** .8 * prof_
-    Z = kd * np.sign(np.cos(th)) * np.abs(np.cos(th)) ** .8 * (1 - .22 * np.abs(yy) ** 4) + depth * .12
+    Z = kd * np.sign(np.cos(th)) * np.abs(np.cos(th)) ** .8 * (1 - .22 * np.abs(yy) ** 4) * close + depth * .12
     m = grid(place(np.stack(np.broadcast_arrays(X, yy * kh, Z), -1), c, fr), mat=mat, name=name + '_knot')
     kc = knot_cell or cell
     m.uv = box(np.clip(.5 + m.uv[:, 0] * 0 + (np.tile(np.sin(th), ny)) * .45, 0, 1), 1 - m.uv[:, 1], kc)
@@ -105,8 +106,8 @@ def bow(c, fr, w, h, hk, depth, cell, name, mat='ribbon', droop=0.0, knot=None, 
     return out
 
 
-def tail_strip(path, w0, w1, fr, notch, cell, name, mat, wave=0.0, skew=0.0, n=22, nv=9, th=.02, normals_=None):
-    """리본 꼬리: 끝이 V 자로 갈라진 얇은 띠"""
+def tail_strip(path, w0, w1, fr, notch, cell, name, mat, wave=0.0, skew=0.0, n=22, nv=9, th=.02, normals_=None, lift=None):
+    """리본 꼬리: 끝이 V 자로 갈라진 얇은 띠. lift: 띠의 점마다 더 옮길 양 (길이 자리 0~1, 폭 자리 -1~1) -> 벡터"""
     n, nv = res(n, 7), res(nv, 5) | 1
     t = np.linspace(0, 1, n)
     C = curve(np.array(path), n)
@@ -117,6 +118,7 @@ def tail_strip(path, w0, w1, fr, notch, cell, name, mat, wave=0.0, skew=0.0, n=2
     wd = (w0 + (w1 - w0) * t ** .9)[:, None]
     cut = smooth(.62, 1, t)[:, None] * (notch * w1 * (1 - np.abs(v)[None]) * -1 + skew * v[None] * w1)
     P_ = C[:, None] + S[:, None] * (v[None] * wd)[..., None] + T[:, None] * cut[..., None] + N[:, None] * (wave * np.sin(t[:, None] * np.pi * 1.6 + v[None] * 1.2) * t[:, None])[..., None]
+    if lift is not None: P_ = P_ + lift(t[:, None], v[None])
     uv = np.stack([cell[0] + (cell[2] - cell[0]) * np.broadcast_to((v + 1) / 2, (n, nv)), cell[1] + (cell[3] - cell[1]) * np.broadcast_to(t[:, None], (n, nv))], -1)
     m = grid(P_, uv=uv, mat=mat, name=name)
     if (normals(m).mean(0) * N.mean(0)).sum() < 0:

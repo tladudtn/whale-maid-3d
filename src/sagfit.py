@@ -9,7 +9,7 @@ KEEP = .8                                                    # 실제 MMD 와 �
 
 
 def angles():
-    info = pickle.load(open('build/pmx_info.pkl', 'rb')); J = {j['name']: j for j in info['joints'] if '-' not in j['name']}; N = list(J)
+    info = pickle.load(open('build/pmx_info.pkl', 'rb')); J = {j['name']: j for j in info['joints'] if '-' not in j['name'] and '腰リボン' not in j['name']}; N = list(J)      # 허리 리본은 치마에 얹혀 쉬므로 재지 않음
     b = MMD(physics=True); b.step(4)
     if not b.pg.evaluate("() => { const c = window.helper.objects.get(window.mesh).physics.constraints[0].constraint; return c.setParam !== undefined }"):
         print('주의: 관절 단단함(STOP ERP)이 MMD 와 다름')

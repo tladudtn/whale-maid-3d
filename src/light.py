@@ -16,7 +16,7 @@ if lv == 'vrc':
     F = face.build()
     for p in P:
         if p['cat'] == '얼굴': p['meshes'] = F[dict(face='head', eyeWhite='eye_white', iris='iris', lashes='lash', brows='brow', mouth='mouth')[p['id']]]
-K.bind(P)                                                    # 가벼운 판은 허리 리본이 치마 천을 그대로 따라가므로 무게를 다시 매김 (rig.RIB_SWAY)
+K.bind(P)
 if lv == 'vrc':
     T = rig.pose(K, rig.arm_pose(K, 8)); keep = []      # 그늘은 두 팔을 벌린 자세에서 계산 (팔 밑에 어두운 얼룩이 남지 않게)
     for p in P:

@@ -5,7 +5,6 @@ unitypackage 25 개 파일 840 KB
 Counter({1101: 24, 1102: 11, 114: 10, 206: 8, 1107: 2, 91: 1})
 조합 2560 어긋남 0 | 전환 24
 FBX version: 7400
-점 3869 VRM 점 4081 가장 먼 짝 0.0 mm
 키 129 이름 차이 없음
   다름 Eye_Close_L 0.144 mm
   다름 Eye_Close_R 0.144 mm

@@ -138,7 +138,7 @@ def mix(m, bits, name):
     """격자가 아닌 메시 m(몸)에 격자 조각들을 얹어 한 메시로. 줄일 때는 split 으로 다시 나눔"""
     b = stack(bits, name); mats = list(m.mats) + [q for q in b.mats if q not in m.mats]; k = len(m.v); both = lambda a, d: np.concatenate([np.full((len(x.v), *np.shape(d)), d, float) if getattr(x, a, None) is None else np.asarray(getattr(x, a), float) for x in (m, b)]); ix = np.array([mats.index(q) for q in b.mats])
     r = Mesh(np.concatenate([m.v, b.v]), None, np.concatenate([m.tri(), b.tri() + k]), uv=both('uv', (0., 0.)), col=both('col', (1., 1., 1.)), mat=mats[0], name=name, nrm=np.concatenate([normals(x) if x.nrm is None else x.nrm for x in (m, b)]), line=both('line', 1.))
-    r.mats, r.tm, r.lat = mats, np.r_[np.asarray(m.tm), ix[b.tm]], [dict(L, I=L['I'] + k, mr=ix[L['mr']]) for L in b.lat]; return r
+    r.mats, r.tm, r.lat = mats, np.r_[np.asarray(m.tm), ix[b.tm]], [dict(L, I=L['I'] + k, mr=ix[L['mr']]) for L in b.lat]; r.quilt = getattr(m, 'quilt', None); return r
 
 
 def cut(m, use):
@@ -155,7 +155,7 @@ def split(m):
     """섞인 메시 -> (격자가 아닌 쪽, 격자 쪽)과 원래 점 번호. 모두 격자면 None"""
     on = np.zeros(len(m.v), bool); [on.__setitem__(L['I'].reshape(-1), True) for L in m.lat]
     if on.all(): return None
-    a, ia, _ = cut(m, ~on); b, ib, re = cut(m, on); b.lat = [dict(L, I=re[L['I']]) for L in m.lat]; return a, ia, b, ib
+    a, ia, ra = cut(m, ~on); b, ib, re = cut(m, on); b.lat = [dict(L, I=re[L['I']]) for L in m.lat]; a.quilt = [dict(p, I=ra[p['I']]) for p in m.quilt] if getattr(m, 'quilt', None) else None; return a, ia, b, ib
 
 
 def merge(a, b, like):

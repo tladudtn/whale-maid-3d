@@ -1,4 +1,4 @@
-# 고래 메이드 3D 모델 (v5.1)
+# 고래 메이드 3D 모델 (v5.2)
 
 ```bash
 ./setup.sh        # 처음 한 번 (빠진 프로그램이 있으면 설치 명령을 알려 줌)
@@ -12,9 +12,9 @@
 
 | 판 | 결과 | 삼각형 |
 |---|---|---|
-| 웹 뷰어 (html + js) | `out/model.html`(파일 하나), `out/site/`(공유용), `out/whale_maid_v4.glb` | 104,094 |
-| MMD | `out/release/whale_maid_v4_MMD.zip` (PMX, 물리, 동작 8개와 이어 붙인 것) | 64,624 |
-| VRChat | `out/release/whale_maid_v4_VRChat.zip` (VRM, FBX, blend, 표정 묶음) | 48,418 |
+| 웹 뷰어 (html + js) | `out/model.html`(파일 하나), `out/site/`(공유용), `out/whale_maid_v4.glb` | 99,948 |
+| MMD | `out/release/whale_maid_v4_MMD.zip` (PMX, 물리, 동작 8개와 이어 붙인 것) | 61,522 |
+| VRChat | `out/release/whale_maid_v4_VRChat.zip` (VRM, FBX, blend, 표정 묶음) | 46,552 |
 
 공개된 뷰어: <https://claude.ai/artifact/2CqEmhtSxe12FAgJVEEMRU>
 
@@ -25,7 +25,7 @@ cd whale-maid-3d
 claude
 ```
 
-`CLAUDE.md` 를 알아서 읽습니다. 구조, 좌표, 지금까지 정한 것, 검사 방법이 거기에 있습니다. 첫 말로는 이런 것이 좋습니다.
+`CLAUDE.md` 를 알아서 읽습니다. 구조, 좌표, 지금까지 정한 것, 검사 방법이 거기에 있고, 무엇을 고칠 때 어느 문서를 먼저 읽을지도 적혀 있습니다. 첫 말로는 이런 것이 좋습니다.
 
 - `docs/next.md 1 진행하려는데 순서 알려줘` (Unity, MMD 에서 실제로 열어 보기)
 - `앞머리 가운데 가닥을 조금 짧게 해줘` (모양 고치기: 전/후 사진을 만들어 보여 줍니다)
@@ -36,11 +36,21 @@ claude
 |---|---|
 | `src/` | 모델을 만들고 내보내는 파이썬 코드 |
 | `web/` | 뷰어 페이지 (three.js) |
-| `checks/` | 검사 22가지와 v5.1 의 결과(`baseline/`) |
+| `checks/` | 검사 24가지와 v5.2 의 결과(`baseline/`) |
 | `tools/` | 사진, 와이어프레임, 전/후 비교 |
 | `data/` | 원본 삼면도, 동작 프리셋(CC0), 잰 값 |
-| `docs/` | 다음 할 일(`next.md`), 버전 기록(`history.md`) |
+| `docs/` | 아래 표 |
 | `build/`, `out/` | 만들어지는 것 (저장소에는 넣지 않음) |
+
+| 문서 | 내용 |
+|---|---|
+| [pitfalls.md](docs/pitfalls.md) | 되풀이된 문제: 증상, 원인, 막는 방법, 확인 명령 |
+| [reference.md](docs/reference.md) | 원본 삼면도를 px 로 재서 거의 같게 맞추는 방법, 기준 자리, 비율, 색 |
+| [hair.md](docs/hair.md) | 두상과 머리카락: 뜨는 거리, 지난 문제, 간격 검사 |
+| [physics.md](docs/physics.md) | 머리카락·꼬리·치마·리본의 관성, 충돌, 분리 규칙 (웹, MMD, VRChat) |
+| [sources.md](docs/sources.md) | 참고한 자료, 어디에 썼는지, 라이선스 |
+| [history.md](docs/history.md) | 버전 기록, 해 보고 버린 방법 |
+| [next.md](docs/next.md) | 다음 할 일, 남아 있는 문제 |
 
 ![와이어프레임](docs/wires.jpg)
 

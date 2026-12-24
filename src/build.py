@@ -45,7 +45,7 @@ if __name__ == '__main__':
     import slim, sys
     M = mats.table()
     old = {'again', 'page'} & set(sys.argv)
-    if 'page' in sys.argv: P, K = pickle.load(open(sys.argv[2], 'rb')), rig.Skin(); K.bind(P)      # python src/build.py page build/prev_slim.pkl: 이미 줄인 파츠로 GLB 와 페이지 데이터만 (tools/prev.py 로 고친 것을 뷰어에서 볼 때)
+    if 'page' in sys.argv: P, K = pickle.load(open(sys.argv[2], 'rb')), rig.Skin()      # python src/build.py page build/prev_slim.pkl: 이미 줄인 파츠로 GLB 와 페이지 데이터만 (tools/prev.py 로 고친 것을 뷰어에서 볼 때). 뼈 무게는 줄이기 전에 매겨 둔 것을 씀
     elif 'again' in sys.argv: P, K = pickle.load(open('build/parts_raw.pkl', 'rb')), rig.Skin(); K.bind(P)      # 면 줄이기부터 다시 (모양은 그대로일 때)
     else: P, K = weighted(); pickle.dump(P, open('build/parts_raw.pkl', 'wb'))
     if 'page' not in sys.argv: print(slim.all(P, 'web', M, say=True))

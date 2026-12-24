@@ -156,7 +156,7 @@ def gusset(s):
     """겨드랑이 속감: 몸의 진동둘레와 위팔을 2px 밖에서 감싸 몸판과 소매 속을 잇는 통. 팔을 크게 들어 소매 뿌리가 몸판에서 빠져나와도 속옷이 드러나지 않음. 평소에는 몸판과 소매 속에 묻혀 보이지 않음"""
     y0, d0, rv, rf, rb, _ = body.ARM_O; t1 = .29; q, T1, O1, _ = (v[0] for v in body.arm_frame(t1, s)); nu, n = 24, 13; u = np.linspace(0, 1, n)[:, None]; a = np.linspace(-np.pi, np.pi, nu + 1); r1 = rig_r(t1) + 4.5
     C = curve(np.array([W(46 * s, y0, d0), W(63 * s, y0 + 5, d0 + 1), q]), n); T = unit(np.array([s, 0, 0.0]) * (1 - smooth(0, 1, u)) + T1 * smooth(0, 1, u)); F = unit(np.array([0, 0, 1.0]) - T * T[:, 2:3]); O = np.cross(T, F); O *= np.sign((O * O1).sum(1, keepdims=True)); k = smooth(0, 1, u)
-    sn, cs = np.sin(a)[None], np.cos(a)[None]; more = 4.0 * np.sin(np.pi * u) * (1 + .6 * np.maximum(-cs, 0))      # 어깨와 팔이 만나는 도톰한 곳, 특히 겨드랑이 쪽은 더 넉넉히
+    sn, cs = np.sin(a)[None], np.cos(a)[None]; more = 4.0 * np.sin(np.pi * u) * (1 + .6 * np.maximum(-cs, 0) + 1.4 * np.maximum(cs, 0))      # 어깨와 팔이 만나는 도톰한 곳, 특히 겨드랑이와 어깨 위쪽은 더 넉넉히
     P = O[:, None] * (cs * (lerp(rv + 2.0, r1, k) + more))[..., None] * SX + F[:, None] * (sn * (np.where(sn > 0, lerp(rf + 2.0, r1, k), lerp(rb + 2.0, r1, k)) + more))[..., None] * SX
     f = np.linspace(.3, 1, 90); q = C[:, None, None] + P[:, :, None] * f[:, None]; out = body.body_sdf(q.reshape(-1, 3)).reshape(q.shape[:3]) > 4.0 * SX; f = np.where(out.any(2), f[out.argmax(2)], 1.0)      # 살갗에서 4px 밖까지 줄여 붙임 (몸통 속을 지나는 곳은 그대로)
     f = f[:, :-1]; g = f; [g := (2 * g + np.roll(g, 1, 1) + np.roll(g, -1, 1)) / 4 for _ in range(2)]; f = np.maximum(f, g); f = np.concatenate([f, f[:, :1]], 1); P = C[:, None] + P * f[..., None]; P[:, -1] = P[:, 0]
@@ -304,8 +304,12 @@ def dress():
 
 
 # ---------------------------------------------------------------- 앞치마
-FR_A = prof([(0, 64), (.14, 64.5), (.30, 67), (.42, 77), (.50, 92), (.58, 109), (.70, 126), (.86, 134), (1, 133)])     # 어깨 프릴이 붙는 선: 각도
+FR_A = prof([(0, 64), (.14, 64.5), (.30, 67), (.42, 77), (.50, 92), (.58, 111), (.64, 123), (.70, 132.5), (.77, 137), (.86, 138), (1, 136)])     # 어깨 프릴이 붙는 선: 각도
 FR_Y = prof([(0, 461), (.14, 426), (.30, 388), (.42, 362.5), (.50, 352), (.58, 361.5), (.70, 386), (.86, 426), (1, 461)])  # 높이
+FR_E = prof([(0, 57, 461, 818), (.05, 67, 447, 819), (.10, 75, 433, 819.5), (.15, 81, 420.5, 820), (.20, 85.5, 408.5, 820.5), (.25, 88.5, 396.5, 822.5), (.30, 90.5, 385.5, 826), (.35, 91.5, 376.5, 832), (.40, 91, 371, 840), (.45, 90, 368.5, 849), (.50, 89, 368, 858.5),
+             (.55, 88.5, 369, 868), (.60, 87.5, 372, 878), (.65, 86, 377, 888.5), (.70, 84, 384.5, 899), (.75, 80, 395, 906), (.80, 75, 407, 910), (.85, 69, 420, 911), (.90, 63, 433, 908), (.95, 56, 447, 901), (1, 47, 461, 888)])      # 프릴 끝선 (좌우, 높이, 깊이)
+FR_B = prof([(0, 0), (.25, 2.5), (.5, 4), (.75, 2.5), (1, 0)])   # 가운데가 부푼 높이
+FR_G = prof([(0, 5), (.25, 6.5), (.5, 6), (.72, 7), (1, 5)])      # 소매 겉면에서 뜨는 높이 (끝에서)
 TUCK = [9.5, 21.0, 33.5]                              # 핀턱 자리 (중심에서 px)
 
 
@@ -350,7 +354,7 @@ def strap(s):
     """어깨를 넘어 뒤 허리까지 가는 끈"""
     q = np.linspace(.40, 1, res(34, 15))[:, None]
     u = np.linspace(-.06, 1, res(7, 4))[None]
-    wx, wy = 25 * smooth(.42, .72, q) + 0 * q, 8.0 * smooth(.80, .55, q)
+    wx, wy = 21 * smooth(.42, .72, q) + 0 * q, 8.0 * smooth(.80, .55, q)
     y = FR_Y(q) - wy * u
     hw = _top(np.clip(y, NECK, WAIST))[..., 0]
     a = Rad(FR_A(q)) + (wx * u) / np.maximum(hw, 30) - Rad(14) * smooth(.52, .40, q) * u
@@ -360,25 +364,29 @@ def strap(s):
     m.col = np.tile(lerp(rgb('#dcd7e8')[None], WHITE[None], np.broadcast_to(smooth(350, 372, y), a.shape).reshape(-1, 1)), (2, 1)); m.how = dict(share=('strap', -1)); return m
 
 
+def over_sleeve(P, gap):
+    """소매 겉면에서 gap px 보다 가까운 점을 바깥으로 밀어 소매 위에 얹음 (왼쪽 소매 기준, 경계는 부드럽게)"""
+    t = np.linspace(-.134, .5, 100); C, T, _, _ = body.arm_frame(np.maximum(t, 0), 1); C = C + T * (np.minimum(t, 0) * body.ARM_L)[:, None]
+    v = P[..., None, :] - C; l = np.linalg.norm(v, axis=-1) / SX; h = l - SLV(t); i = h.argmin(-1)[..., None]; h, l = (np.take_along_axis(x, i, -1) for x in (h, l)); v = np.take_along_axis(v, i[..., None], -2)[..., 0, :]
+    return P + v / l * 1.5 * np.logaddexp(0, (np.asarray(gap, float)[..., None] - h) / 1.5)
+
+
 def shoulder_frill(s):
+    """어깨 프릴: 가슴판과 끈의 바깥 가장자리에 박혀, 소매 뿌리 위에 얹힌 채 가슴에서 어깨를 넘어 등까지 이어지는 주름 장식"""
     nw = 12
     n = nw * 12 + 1
-    q, ph, e, wave = ruffle(n, nw)
-    A, Yb = Rad(FR_A(q)), FR_Y(q)
-    wd = prof([(0, 11), (.10, 21), (.28, 31), (.40, 36), (.5, 38), (.60, 35), (.72, 28), (.90, 19), (1, 10)])(q) * (.9 + .1 * np.clip(1 - e ** 4, 0, 1) ** .5)
-    w = np.linspace(0, 1, res(6, 4))[:, None]
-    D_ = unit(np.stack([prof([(0, 1), (.5, 1), (.62, .80), (.72, .44), (.86, .42), (1, .8)])(q), prof([(0, .05), (.3, .06), (.42, .16), (.5, .24), (.58, .18), (.7, .08), (1, .05)])(q), prof([(0, .30), (.14, .16), (.30, .08), (.42, .04), (.5, -.06), (.62, -.55), (.72, -.96), (.86, -.96), (1, -.6)])(q)], 1))
-    DR = prof([(0, 0), (.30, 1), (.42, 8), (.5, 13), (.58, 9), (.70, 1), (1, 0)])(q)        # 어깨 위에서 처지는 만큼
-    base = top_n(A, Yb, np.full(n, 2.0))
-    inn = top_n(A - Rad(4) * np.cos(np.pi * q), Yb - 2.0 * np.sin(np.pi * q), np.full(n, 1.8))
-    D0 = unit(base - inn)
-    T = unit(np.gradient(base, axis=0))
-    Nn = unit(np.cross(T, D_))
-    Nn *= np.sign((Nn * (base - W(0, 430, 850))).sum(1, keepdims=True))
-    P = base[None] - D0[None] * (3.0 * (1 - smooth(0, .12, w)) * SX)[..., None] + D_[None] * (wd[None] * w)[..., None] * SX + Nn[None] * (wave * (3.4 - 1.5 * smooth(.6, .72, q)) * w + 1.5 * np.sin(np.pi * w))[..., None] * SX
-    P[..., 1] -= DR[None] * w ** 2.2 * S
+    u, ph, e, wave = ruffle(n, nw)
+    lo = prof([(0, .7), (.035, .75), (.10, 1.9), (.35, 1.9), (.40, 1.2), (.44, 1.9), (.86, 1.9), (.95, 1.2), (1, 1.2)])      # 박음선의 높이: 가슴판과 끈의 두께 속에 묻히게
+    at = lambda q: (top_n(Rad(FR_A(q)), FR_Y(q), lo(q)), W(*FR_E(q).T))      # 박음선, 끝선
+    f = np.linspace(0, 1, 400); l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(sum(at(f)), axis=0), axis=1))]; q = np.interp(u, l / l[-1], f)      # 물결 간격을 고르게
+    R, E = at(q); inn = top_n(Rad(FR_A(q) - 4 * np.cos(np.pi * q)), FR_Y(q) - 2.0 * np.sin(np.pi * q), lo(q) - .2)
+    w = np.linspace(0, 1, res(8, 4))[:, None]; D_ = E - R
+    Nn = unit(np.cross(unit(np.gradient(R + E, axis=0)), D_)); Nn *= np.sign((Nn * (R - W(48, 420, 852))).sum(1, keepdims=True))
+    P = R[None] + D_[None] * (w * (.93 + .07 * (1 - e ** 3)))[..., None] + Nn[None] * (FR_B(q) * np.sin(np.pi * w))[..., None] * SX      # 골에서 조금 짧아 끝이 물결짐
+    P = over_sleeve(P, lerp(-4.0, FR_G(q) * (.6 + .4 * w), smooth(0, .36, w)))
+    P = P + Nn[None] * (wave * 3.2 * w)[..., None] * SX; P = np.concatenate([(R + unit(inn - R) * 3 * SX)[None], P]); w = np.concatenate([[[-.02]], w])      # 첫 줄은 끈 속으로
     m = plate(P, .0135, uv=frill_uv(ph, w, P.shape[:2]), mat='frill', name='shoulder_frill', line=rowline(w, n))
-    m = orient(m); m = m if s > 0 else m.mirror(); m.how = dict(wave=nw, share=('shoulder_frill', -1), loose=dict(mmd=.85, vrc=.7)); return m
+    m = orient(m); m = m if s > 0 else m.mirror(); c = lambda k: tuple(range(0, n, k)); m.how = dict(lines=dict.fromkeys(('web', 'mmd', 'vrc'), (0, 1, 3, 5, 8)), cols=dict(web=c(2), mmd=c(3), vrc=c(3))); return m      # 물결 하나에 6칸 (가벼운 판은 4칸). 오차에 맡기면 3칸만 남아 끝선이 각짐
 
 
 AP_IN = [(-61, 494), (-69.5, 503), (-79, 520), (-84, 540), (-86, 560), (-85.6, 580), (-82, 600), (-74, 617), (-60.5, 630), (-41, 639), (-21, 643.4), (0, 644.4)]      # 안쪽 천 (정면 그림 px)
@@ -458,19 +466,34 @@ def belt():
     return out
 
 
+BOW = (0, 505.5, 927.2)                                      # 허리 리본 매듭의 가운데
+BOW_TAIL = np.array([(5, 514, 927.6), (20, 547, 947.7), (39, 581, 970.7), (55, 617, 993.7)])      # 늘어진 꼬리의 가운데 선 (왼쪽)
+
+
+def tail_back(t, v, s):
+    """꼬리의 바깥 가장자리를 뒤로 물린 양 (px). 뒤에서 본 윤곽은 그대로 두고 치마에서 5px 쯤 띄움: 가장자리가 치마 겉면에 걸리면 톱니처럼 잘려 보임. t: 길이 자리 0~1, v: 폭 자리 -1~1"""
+    return (15.5 if s > 0 else 17.5) * t ** .6 * (1 - v * s) / 2
+
+
+def tail_mid(s, t):
+    """꼬리 가운데 선 위의 자리 (px). 리본 뼈가 놓이는 곳"""
+    q = curve(BOW_TAIL * [s, 1, 1], ts=t); return q + np.stack([0 * t, 0 * t, tail_back(t, 0, s)], -1)
+
+
 def back_bow():
     """허리 뒤 큰 리본: 바깥쪽이 처진 고리 + 갈라진 꼬리"""
     k = SX
-    c = W(0, 505.5, 927.2)
+    c = W(*BOW)
     fr = frame([0, .24, -1.0])
-    out = bow(c, fr, 73 * k, 36.5 * k, 11 * k, 25 * k, RIB['white'], 'back_ribbon', droop=8 * k, sk=.22, flare=.30, pf=.76, zk=.85, knot=(9.5 * k, 14 * k, 13 * k), knot_cell=RIB['white_knot'], nu=21, nv=17)
-    out.append(orient(ellipsoid(W(0, 500, 912), np.array([8, 9, 15]) * k, 14, 9, mat='ribbon', name='joint')))     # 벨트와 잇는 속 매듭
+    out = bow(c, fr, 73 * k, 36.5 * k, 11 * k, 25 * k, RIB['white'], 'back_ribbon', droop=8 * k, sk=.22, flare=.30, pf=.76, zk=lambda v: .85 * (1 - .5 * smooth(.3, -.5, v)), knot=(9.5 * k, 14.5 * k, 13 * k), knot_cell=RIB['white_knot'], nu=21, nv=17, dome=True)      # zk: 고리 뒤쪽 아래는 덜 부풀려 치마에서 5px 띄움
+    out.append(orient(ellipsoid(W(0, 505.5, 912.5), np.array([6.5, 6.5, 14.5]) * k, 14, 9, mat='ribbon', name='joint')))     # 벨트와 잇는 속 매듭. 겉 매듭보다 작고 낮아 뒤에 가려짐
     out[-1].uv = np.tile([[.45, .75]], (len(out[-1].v), 1))
     for s in (1, -1):
-        P = np.array([W(5 * s, 514, 927.6), W(20 * s, 547, 947.7), W(39 * s, 581, 970.7), W(55 * s, 617, 993.7)])
+        P = W(*(BOW_TAIL * [s, 1, 1]).T)
         nn = np.array([.66 * s, .34, -.67])
         nrm = lambda t, C, T: unit(nn - (T @ nn)[:, None] * T)
-        out.append(acc.tail_strip(P, 15 * k, 44 * k, fr, .42, RIB['white_tail'], 'back_ribbon_tail', 'ribbon', wave=1.2 * k, th=.017, normals_=nrm))
+        out.append(acc.tail_strip(P, 15 * k, 44 * k, fr, .42, RIB['white_tail'], 'back_ribbon_tail', 'ribbon', wave=1.2 * k, th=.017, normals_=nrm, lift=lambda t, v: tail_back(t, v, s)[..., None] * k * np.array([0, 0, -1.0])))
+    for m in out[:2] + out[-2:]: m.how['loose'] = .6         # 매끈한 흰 윤곽이라 각이 잘 보이고, 꼬리는 흔들릴 때 휨
     return out
 
 

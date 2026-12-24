@@ -2,7 +2,7 @@
 자주 쓰는 방향은 이름으로도 됨: 앞 뒤 옆 비스듬 얼굴 상체 치마 치마뒤 뒷머리 머리띠 손 구두 (안 적으면 모두)
 방향: 보는 쪽 (0,0,1 = 앞 / 0,0,-1 = 뒤 / 1,0,0 = 캐릭터의 왼쪽). 가운데와 높이: 웹 판의 단위 (1 = 원본 그림 100px, 발바닥이 0, 정수리가 약 8.5). MMD 와 VRM 도 같은 값으로 적으면 알아서 바꿈
 예: python tools/look.py build/a.png '0,.05,1;0,4.75,0;9.8' '.15,.02,1;0,6.9,0;3.4'
---keep: ./make.sh keep 으로 남겨 둔 판 / --glb: tools/prev.py 가 만든 미리보기 / --hide, --only, --view 는 web 에서만 (view: front, side, back = 삼면도 자세)"""
+--keep: ./make.sh keep 으로 남겨 둔 판 / --glb: tools/prev.py 가 만든 미리보기 / --hide, --only, --view 는 web 에서만 (view: front, side, back. 뼈가 없는 정지 모델이라 꼬리 자세는 그대로임. 원본 그림과 겹쳐 보려면 checks/views.py)"""
 import _path
 import sys
 from pagecam import board

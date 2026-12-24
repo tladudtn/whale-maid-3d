@@ -1,4 +1,4 @@
-"""MMD(PMX 2.0) 저장기: 표준 뼈 이름, 다리 IK, 비틀림 뼈, 표정, 물리(머리카락·치마·꼬리. 리본은 치마 천을 따라감)"""
+"""MMD(PMX 2.0) 저장기: 표준 뼈 이름, 다리 IK, 비틀림 뼈, 표정, 물리(머리카락·치마·꼬리·허리 리본)"""
 import io
 import expr
 import os
@@ -90,6 +90,11 @@ def bone_table(K, M):
     chain([f'ahoge{i + 1}' for i in range(3)], lambda i: f'アホ毛{i + 1}', lambda i: f'ahoge{i + 1}', '頭')
     chain([f'skirt5_{i + 1}' for i in range(3)], lambda i: f'後スカート{i + 1}', lambda i: f'skirt back{i + 1}', '下半身')
     chain([f'tail{i + 1}' for i in range(6)], lambda i: f'尻尾{i + 1}', lambda i: f'tail{i + 1}', '下半身')
+    # 허리 리본: 매듭은 벨트가 휘는 만큼만 가슴을 따라 돌고(회전 부여), 고리는 통째로, 늘어진 꼬리는 세 마디로 움직임
+    add('腰リボン', 'waist ribbon', '上半身', at('bow0'), tail=at('bow0', True) - at('bow0'), src='bow0', soft=True, give=('上半身2', round(rig.BOW_TIE, 4)))
+    for s, j, e in side:
+        chain([f'bow{i + 1}{s}' for i in range(3)], lambda i: f'{j}腰リボン{i + 1}', lambda i: f'waist ribbon{i + 1}{e}', '腰リボン')
+        add(j + '腰リボン輪', 'waist ribbon loop' + e, '腰リボン', at('bowl' + s), tail=at('bowl' + s, True) - at('bowl' + s), src='bowl' + s, soft=True)
     for i, u in ((1, '左'), (2, '右')):
         add(u + '尾びれ', 'fluke' + 'LR'[i - 1], '尻尾6', at(f'fluke{i}'), tail=at(f'fluke{i}', True) - at(f'fluke{i}'), src=f'fluke{i}', soft=True)
     return B_
@@ -145,6 +150,12 @@ def euler(u, yaw=None):
     c, s = np.cos(yaw), np.sin(yaw)
     q = np.array([c * u[0] - s * u[2], u[1], s * u[0] + c * u[2]])
     return np.array([np.arctan2(q[2], q[1]), yaw, -np.arcsin(np.clip(q[0], -1, 1))])
+
+
+def frame3(y, z):
+    """로컬 Y = y, 로컬 Z 는 z 에 가장 가까운 쪽인 자리의 각도 (Y-X-Z 순)"""
+    y = unit(np.asarray(y, float)); z = unit(z - (z @ y) * y); x = np.cross(y, z)
+    return np.array([-np.arcsin(np.clip(z[1], -1, 1)), np.arctan2(z[0], z[2]), np.arctan2(x[1], y[1])])
 
 
 def upright(u):
@@ -244,9 +255,9 @@ def physics(B_, K):
             prev = n
     # 끝으로 갈수록 덜 벌어지고(grow < 1) 빨리 잦아들어, 끝이 채찍처럼 튀지 않음
     soft([f'後髪中{i}' for i in range(1, 6)], '髪元', 14, HAIR, .8, (.86, .985), (1.2, 8.0, .6, 1.4), 45, first=(.8, 5.5, .5, 1.0), grow=.96)      # 가운데: 허리 리본 바깥으로 내려옴
-    for j, sg in (('左', 1), ('右', -1)):                     # 머리카락이 허리 리본 속으로 들어가지 않게 (리본과 같이 골반을 따라감)
-        rigid(j + '腰リボン', '下半身', 0, (49 * px_, 0, 0), P(45 * sg, 502, 923), (0, 0, 0), BODY)
-    rigid('腰リボン', '下半身', 0, (51 * px_, 0, 0), P(0, 536, 936), (0, 0, 0), BODY)
+    for j, sg in (('左', 1), ('右', -1)):                     # 머리카락이 허리 리본 속으로 들어가지 않게 (매듭과 같이 움직임)
+        rigid(j + '腰リボン', '腰リボン', 0, (49 * px_, 0, 0), P(45 * sg, 502, 923), (0, 0, 0), BODY)
+    rigid('腰リボン', '腰リボン', 0, (51 * px_, 0, 0), P(0, 536, 936), (0, 0, 0), BODY)
     for j in '左右':
         for nm, r, q in (('後髪A', 14, .5), ('後髪B', 13, .85), ('後髪C', 11, 1)):
             soft([f'{j}{nm}{i}' for i in range(1, 6)], '髪元', r, HAIR, .8, (.86, .985), (1.2, 9.5 * q, 1.5 * q, 3.0 * q), 45, first=(.8, 6 * q, 1.2 * q, 2.4 * q), grow=.92)
@@ -280,7 +291,33 @@ def physics(B_, K):
             a, b = f'{na}{i}', f'{nb}{i}'
             g = .9 if i == 2 else 1.5
             joint(f'{a}-{b}', a, b, (tail(a) + tail(b)) / 2, (0, 0, 0), (-28, -28, -28), (28, 28, 28), (0, 0, 0), (-g,) * 3, (g,) * 3, (30, 30, 30))
+    bow(K, idx, pos, tail, P, px_, rigid, joint, SOFT)
     return R, J
+
+
+def bow(K, idx, pos, tail, P, px_, rigid, joint, group):
+    """허리 리본. 고리와 꼬리 마디는 저마다 단단한 판. 부딪힘 대신, 판의 좌우 가장자리마다 바로 밑의 치마 강체와 '바깥으로만 떨어질 수 있는' 조인트로 이어 치마에 얹음:
+    치마가 올라오면 밀려 올라가고, 치마가 물러나면 제 무게로 얹힘. 치마보다 훨씬 가벼워 치마의 움직임은 바꾸지 않음"""
+    import outfit
+    on = rig.ribbon_lay(K)['on']
+
+    def rest(x, y):                                          # 치마 겉면의 (자리 px, 바깥 방향, 각도)
+        z = 1.0; a = np.pi
+        for _ in range(8): t = (y - outfit.WAIST) / (outfit.hem_y(a) - outfit.WAIST); a = np.pi - np.arcsin(np.clip(x / outfit.hw_(np.clip(t, 0, 1)), -.95, .95))
+        n = outfit.finite_n(lambda q, r: outfit.skirt_pos(q, r, 0., 0.), np.array([a]), np.array([t]))[0]; q = np.concatenate([np.ravel(v) for v in rig.px(outfit.skirt_pos(np.array([a]), np.array([t])))]); return q, unit(n * np.sign(n @ [0, .5, -1.0])) * F, np.degrees(a)
+
+    def tie(n, q, keep):                                     # 판 n 의 자리 q(px) 를 밑의 치마 강체에 얹음. keep: 쉬는 자리보다 치마 쪽으로 더 다가갈 수 있는 거리 (px)
+        _, o, a = rest(q[0], q[1]); k = 1 if q[1] < 560 else 2; side = min([(abs(a - b), f'左スカート{i + 1}_') for i, b in enumerate(rig.SKIRT_A)] + [(abs(a - 360 + b), f'右スカート{i + 1}_') for i, b in enumerate(rig.SKIRT_A)] + [(abs(a - 180), '後スカート')])[1]
+        m = 40 * px_; joint(f'{side}{k}-{n}', f'{side}{k}', n, P(*q), frame3(np.array([0, 1.0, 0]) - o * o[1], o), (-120, -80, -120), (120, 80, 120), (0, 0, 0), (-m, -m, -keep * px_), (m, m, 60 * px_))
+    for s, j in (('.L', '左'), ('.R', '右')):
+        g = 1 if s == '.L' else -1; prev = '腰リボン'
+        for i in range(3):                                   # 늘어진 꼬리
+            n = f'{j}腰リボン{i + 1}'; a, b = pos(n), tail(n); e = np.asarray(on[K.id[f'bow{i + 1}{s}']]['b']); c = np.ravel(rig.px(rig.W3(K.bones[K.id[f'bow{i + 1}{s}']].tail)[None])); _, o, _ = rest(c[0], c[1]); w = 15 + 29 * ((i + 1) / 3) ** .9      # w: 판의 반폭 (px)
+            r = frame3(b - a, np.cross(b - a, e * F) * np.sign(np.cross(b - a, e * F) @ o)); rigid(n, n, 1, (w * .7 * px_, np.linalg.norm(b - a) * .46, 1.2 * px_), (a + b) / 2, r, group, mass=[.16, .12, .09][i], damp=(.90, .97), kind=1)
+            sg = np.sign((mat(r) @ rotx(1e-3) @ [0, 1, 0] - mat(r) @ [0, 1, 0]) @ o); lo, hi = lims(-sg, *([(30, 55, 5, 6), (12, 40, 4, 1.2), (12, 40, 4, 1.2)][i])); joint(n, prev, n, a, r, lo, hi, (4, 6, 8)); prev = n
+            for v in (-.8, .8): q = c + np.array([e[0], -e[1], -e[2]]) * v * w; tie(n, q, .4)
+        n = j + '腰リボン輪'; a, b = pos(n), tail(n); o = np.array([0, .24, -1.0]) * F; r = frame3(b - a, o); rigid(n, n, 1, (16 * px_, np.linalg.norm(b - a) * .46, 8 * px_), (a + b) / 2, r, group, mass=.12, damp=(.92, .97), kind=1)      # 고리
+        sg = np.sign((mat(r) @ rotx(1e-3) @ [0, 1, 0] - mat(r) @ [0, 1, 0]) @ o); lo, hi = lims(-sg, 1.5, 28, 3, 3); joint(n, '腰リボン', n, a, r, lo, hi, (30, 30, 30)); tie(n, np.array([50.0 * g, 541, 926]), 5)
 
 
 def rotx(a):

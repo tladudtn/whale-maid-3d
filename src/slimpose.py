@@ -18,9 +18,12 @@ for clip, sec, n in (('walk', 3, 1), ('run', 3, 1), ('dance', 17, 3), ('flip', 3
 L.close(); rng = np.random.default_rng(7); E, rx = leak.more(K), poke.rx
 sit = {'leg.L': rx(-82), 'leg.R': rx(-82), 'knee.L': rx(80), 'knee.R': rx(80), 'arm.L': rx(-30), 'arm.R': rx(-30), **{f'skirt{i}_1.{s}': rx(a) for s in 'LR' for i, a in ((1, -62), (2, -40), (3, -12), (4, 20))}}
 A += [rig.pose(K, R)[:, :3] for R in (E['T'], E['up45'], E['up'], E['fwd85'], sit)]
+turn = lambda g, k: (lambda ax: rig.rot(ax / np.linalg.norm(ax), float(g.uniform(18, 46)) * k))(g.normal(size=3)); rib = np.random.default_rng(11)      # rib: 허리 리본은 난수를 따로 씀 (리본 뼈를 고쳐도 다른 파츠의 시험 자세는 그대로)
 for k in range(4):                                            # 관절마다 다른 쪽으로 크게 (손가락·팔꿈치·무릎·꼬리·머리카락·치마 모두)
     R = {}
     for b in K.bones:
-        ax = rng.normal(size=3); ax /= np.linalg.norm(ax); R[b.name] = rig.rot(ax, float(rng.uniform(18, 46)) * (1 if b.kind == 'body' else .6))
+        if b.kind in ('ribbon', 'knot'): R.update({b.name: turn(rib, .3)} if b.kind == 'ribbon' else {}); continue
+        R[b.name] = turn(rng, 1 if b.kind == 'body' else .6)
+        if b.name[:-2] == 'skirt4_3': turn(rng, 1); turn(rng, 1)      # v5.1 까지 리본 뼈가 있던 자리의 난수
     A.append(rig.pose(K, R)[:, :3])
 A = np.array(A); np.save('data/slim_pose.npy', A.astype(np.float32)); print(A.shape, [b.kind for b in K.bones][:3], sorted({b.kind for b in K.bones}))

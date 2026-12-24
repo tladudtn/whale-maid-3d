@@ -244,18 +244,18 @@ def bases():
     q.line = np.zeros(len(q.v)); q = solidify(q, .030); out['sideR'] = q; r = q.mirror(); r.uv = q.uv * [-1, 1] + [1, 0]; out['sideL'] = r; q.how = r.how = dict(loose=1.5); return out
 
 
-HAIRLINE = prof([(0, 151), (14, 150), (28, 154), (44, 166), (58, 182), (72, 197), (83, 212), (89, 236), (94, 262), (110, 264)])           # 이마선 (각도 -> 높이). 옆은 귀 앞으로 내려와 뒷머리와 이어짐
+HAIRLINE = prof([(0, 151), (14, 150), (28, 154), (44, 166), (58, 182), (72, 197), (79, 213), (83, 243), (87, 284), (92, 300), (101, 304), (112, 305)])      # 이마선 (각도 -> 높이). 옆은 귀 앞으로 내려오고, 귀 뒤에서는 턱 뒤까지 내려와 구레나룻과 뒷머리 사이로 맨살이 보이지 않게 함
 
 
 def scalp():
     """이마선까지 이어진 두피 쪽 머리: 앞머리 조각을 떼어도 머리가 비어 보이지 않게. 머리띠 밑에서 뒷머리와 이어짐"""
-    y1, l1 = band_line(1.0); y0, l0 = band_line(.35); lim = l0 + 7
+    y1, l1 = band_line(1.0); y0, l0 = band_line(.35); lim = l0 + 14
     ns, k = 14 if DETAIL >= .45 else 8, res(4, 2)            # 결 무늬 한 칸씩 나눈 줄
     e = np.linspace(-lim, lim, ns + 1); a = np.concatenate([np.linspace(e[i], e[i + 1], k + 1) for i in range(ns)]); u = np.tile(np.linspace(.08, .92, k + 1), ns)
     aa = np.abs(a); top, mid = y1(np.minimum(aa, l1)), y0(np.minimum(aa, l0)); low = HAIRLINE(aa) + 2.4 * np.abs(np.sin(np.radians(a * 9 + 20)))
     v = np.linspace(0, 1, res(10, 5))[:, None]; Y = np.concatenate([[top - .4, mid + .2], mid + 2.6 + (low - mid - 2.6) * v])
     A = np.repeat(np.radians(a)[None], len(Y), 0); R, F = _look(T_front, A, Y), _look(spline_filter(R_face, order=3), A, Y); dm = _look(T_dome, A, Y)
-    sd = smooth(l0 - 13, l0 + 1, np.broadcast_to(aa, Y.shape)); s = np.clip((Y - mid) / (low - mid), 0, 1); r = (R - 5.6) * (1 - smooth(.25, 1, s)) + (F + 2.7) * smooth(.25, 1, s); r = np.minimum(r, R - (4.8 if DETAIL >= 1 else 6.5 if DETAIL >= .45 else 8.5)); r[:2] = (dm - 1.7)[:2]; r = r * (1 - sd) + (dm - 1.7) * sd      # 머리띠에 가려지는 자리에서 한 단 내려가, 앞머리 바탕보다 늘 안쪽에 있음
+    sd = smooth(l0 - 13, l0 + 1, np.broadcast_to(aa, Y.shape)) * smooth(278, 254, Y); s = np.clip((Y - mid) / (low - mid), 0, 1); r = (R - 5.6) * (1 - smooth(.25, 1, s)) + (F + 2.7) * smooth(.25, 1, s); r = np.minimum(r, R - (4.8 if DETAIL >= 1 else 6.5 if DETAIL >= .45 else 8.5)); r[:2] = (dm - 1.7)[:2]; r = r * (1 - sd) + (dm - 1.7) * sd      # 머리띠에 가려지는 자리에서 한 단 내려가, 앞머리 바탕보다 늘 안쪽에 있음
     pos = lambda r: H(CX + r * np.sin(A), Y, CD(Y) - r * np.cos(A)); V = (Y - top) / (low - top)
     m = shell(pos(r)[::-1], pos(r - 2.4)[::-1], uv=np.stack([(np.broadcast_to(u, Y.shape) + 2) / 4, .10 + .78 * V], -1)[::-1], line=(.7 * smooth(.35, .8, V))[::-1], mat='hair_lock', name='scalp')
     m.col = np.repeat((rgb('#4862ac') * np.array([.86, .89, .95]))[None], len(m.v), 0); m = orient(m); m.how = dict(loose=2.4); return m      # 앞머리를 떼어야 보이는 곳
@@ -349,7 +349,7 @@ def back_hair():
     Y = y0_ + (end - y0_) * np.linspace(0, 1, ny)[:, None]
     for s in (1, -1):
         i0 = 18 + 28 * smooth(338, 392, Y)
-        a_ = s * (i0 + ph[None] * (prof([(256, 82), (285, 85), (310, 90), (336, 95), (365, 97.5), (395, 99.5), (420, 105), (445, 111), (470, 114.5), (500, 114)])(Y) - i0))
+        a_ = s * (i0 + ph[None] * (prof([(256, 88), (285, 92), (310, 95), (336, 98), (365, 99.5), (395, 100.5), (420, 105), (445, 111), (470, 114.5), (500, 114)])(Y) - i0))
         inn = lambda o: sheet(a_, Y, -11 - 6 * smooth(270, 330, Y) - 6 * smooth(300, 380, Y) * smooth(60, 20, np.abs(a_)) + o)
         uv = np.stack([(120 - a_) / 240, (Y - 95) / 410], -1)
         m = shell(inn(0)[::-1], inn(-4.0)[::-1], uv=uv[::-1], mat='hair_dome', name='back_inner' + ('_L' if s > 0 else '_R'))

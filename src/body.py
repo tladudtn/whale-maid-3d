@@ -1,4 +1,4 @@
-"""몸: 목부터 발끝까지 이어진 닫힌 메시 하나, 꼬리 (하나로 합침)"""
+"""몸의 모양(음함수)과 색, 꼬리. 몸의 칸은 figure.py 가 이 모양 위에 짬"""
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
@@ -173,19 +173,24 @@ def upper_arm(q, u):
     return arm
 
 
-def body_sdf(p):
-    """p: 월드 좌표 (좌우 대칭이라 |x| 로 계산)"""
-    q = p.copy(); q[:, 0] = np.abs(q[:, 0])
-    x, y, d = q[:, 0] / SX, SOLE - q[:, 1] / S, NECK_D - q[:, 2] / SX
-    u = SX
-    torso = trunk(q, x, y, d, u)
-    # 다리 (안쪽 허벅지는 살짝 붙음)
-    leg = _loft(T_LEG, x, y, d) * u
-    o = smin(torso, leg, 12 * u)
-    # 목
-    neck = sd_capsule(q, B3(*NECK_AX[0]), B3(*NECK_AX[1]), NECK_R * 1.0, NECK_R * 1.05)
-    o = smin(o, neck, 12 * u)
-    arm = upper_arm(q, u)
+def _q(p): q = np.array(p, float); q[:, 0] = np.abs(q[:, 0]); return q, q[:, 0] / SX, SOLE - q[:, 1] / S, NECK_D - q[:, 2] / SX
+
+
+def trunk_sdf(p):
+    """팔을 뺀 몸통·목·다리 (좌우 대칭이라 |x| 로 계산)"""
+    q, x, y, d = _q(p); u = SX
+    o = smin(trunk(q, x, y, d, u), _loft(T_LEG, x, y, d) * u, 12 * u)      # 안쪽 허벅지는 살짝 붙음
+    return smin(o, sd_capsule(q, B3(*NECK_AX[0]), B3(*NECK_AX[1]), NECK_R * 1.0, NECK_R * 1.05), 12 * u)
+
+
+def leg_sdf(p):
+    """다리 하나와 발 (발가락은 figure.py 의 통)"""
+    q, x, y, d = _q(p); return foot_sdf(q, _loft(T_LEG, x, y, d) * SX, SX)
+
+
+def arm_sdf(p, thumb=True):
+    """어깨부터 손바닥과 엄지까지 (손가락 넷은 figure.py 의 통)"""
+    q = _q(p)[0]; u = SX; arm = upper_arm(q, u)
     # 손
     w, T, f, n, z = hand_frame()
     h = u * HAND_K
@@ -200,11 +205,18 @@ def body_sdf(p):
     hand = smin(hand, np.minimum(pad((6.4, -4.7, 6.8), (8.0 * LONGH, 4.4, 5.6)), pad((6.0, -4.5, -7.4), (9.0 * LONGH, 4.0, 4.9))), 2.4 * h)
     for zz in (10.3, 3.6, -3.3, -9.8): hand = smin(hand, pad((15.4, -3.5, zz * .96), (3.3 * LONGH, 3.9, 3.3)), 1.8 * h)
     e = pad((10.6, -11.7, -.8), (6.2 * LONGH, 5.7, 5.8)); k_ = np.maximum(2.6 * h - np.abs(hand + e), 0) / (2.6 * h); hand = np.maximum(hand, -e) + k_ * k_ * 2.6 * h * .25
-    th = [L(7.5, -3.0, 10.6), L(15.2, -8.0, 17.6), L(24.0, -14.0, 20.4)]
+    th = [L(*c) for c in THUMB]
     e = smin(sd_capsule(q, th[0], th[1], 5.6 * h, 4.6 * h), sd_capsule(q, th[1], th[2], 4.6 * h, 3.7 * h), 1.5 * h)
-    hand = smin(hand, e, 4.0 * h)
-    arm = smin(arm, hand, 9 * h)
-    o = smin(o, arm, 13 * u)
+    return smin(arm, smin(hand, e, 4.0 * h) if thumb else hand, 9 * h)
+
+
+THUMB = ((7.5, -3.0, 10.6), (15.2, -8.0, 17.6), (24.0, -14.0, 20.4))      # 엄지의 축 (손뼈 틀)
+
+
+def body_sdf(p):
+    """p: 월드 좌표"""
+    q, u = _q(p)[0], SX
+    o = smin(trunk_sdf(p), arm_sdf(p), 13 * u)
     pit = sd_ellipsoid(q, B3(63.5, 440, 864), np.array([8.5, 30, 22]) * u)      # 겨드랑이의 오목한 자리
     o = np.maximum(o, -pit) + np.maximum(5 * u - np.abs(o + pit), 0) ** 2 / (5 * u) * .25
     return foot_sdf(q, o, u)
@@ -271,40 +283,13 @@ def nail(c, sd, fw, up, r, k, name, hl=.62, hw=.60, tk=.235, col='#f8ccc6', line
     """손발톱: 살 위에 얇게 얹은 타원판. c: 가운데, sd·fw·up: 옆·끝·바깥 방향"""
     th, ph = np.linspace(-np.pi / 2, np.pi / 2, 7) if DETAIL >= .45 else np.array([-.35, .75, 1.45]), np.linspace(0, 2 * np.pi, res(16, 8) + 1); pw = lambda x: np.sign(x) * np.abs(x) ** .8
     G = c + sd * (np.cos(th)[:, None] * pw(np.cos(ph)))[..., None] * r * hw + fw * (np.cos(th)[:, None] * pw(np.sin(ph)))[..., None] * r * hl + up * np.sin(th)[:, None, None] * r * tk; G[:, -1] = G[:, 0]
-    m = grid(k(G), mat='skin', name=name); m.col = np.repeat(rgb(col)[None], len(m.v), 0); m.line = np.full(len(m.v), line); return orient(solid.close(m))
-
-
-def fingers(nails=True):
-    """손가락 넷 쌍: 저마다 관절 자리에 고리(면 띠)가 있는 닫힌 통이라 마디마다 깨끗하게 굽음. 손바닥과 합치면 뿌리부터 골이 생김"""
-    out = []; w, T, f, n, z = hand_frame(); h = SX * HAND_K; nu = 14 if DETAIL >= 1 else 10 if DETAIL >= .45 else 8; a = np.linspace(-np.pi, np.pi, nu + 1)
-    for i, (nm, (zz, ln, sp, r0, r1)) in enumerate(FINGERS.items()):
-        J = finger_joints(nm); e = unit(J[3] - J[2]); tc = J[3] - e * r1 * h; s0 = w + (f * 11.0 * LONGH + n * .2 + z * zz * .97) * h; K_ = np.array([s0, J[0], J[1], J[2], tc]); lp = lambda k, t: K_[k] * (1 - t) + K_[k + 1] * t
-        if DETAIL >= 1: P = [lp(0, 0), lp(0, .55), lp(1, 0), lp(1, .28), lp(1, .56), lp(1, .82), lp(2, 0), lp(2, .24), lp(2, .5), lp(2, .76), lp(3, 0), lp(3, .28), lp(3, .64), tc]; cap = [22, 44, 66]
-        elif DETAIL >= .45: P = [lp(0, 0), lp(1, 0), lp(1, .5), lp(1, .82), lp(2, .16), lp(2, .55), lp(2, .84), lp(3, .2), lp(3, .62), tc]; cap = [35, 66]
-        else: P = [lp(0, 0), lp(1, 0), lp(1, .52), lp(2, 0), lp(2, .5), lp(3, 0), tc]; cap = [40, 68]
-        P = np.array(P); q = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); jq = [np.linalg.norm(J[0] - s0)]; jq += [jq[0] + np.linalg.norm(J[1] - J[0])]; jq += [jq[1] + np.linalg.norm(J[2] - J[1])]
-        R = np.interp(q, [0, jq[0], (jq[0] + jq[1]) / 2, jq[1], (jq[1] + jq[2]) / 2, jq[2], q[-1]], [r0 * .92, r0 * 1.04, r0 * .97, r0 * .5 + r1 * .5 + .10, r0 * .4 + r1 * .6 - .06, r0 * .25 + r1 * .75 + .02, r1]) * h
-        N_ = np.concatenate([P, tc + e * r1 * h * .98 * np.sin(np.radians(cap))[:, None]]); R = np.concatenate([R, r1 * h * np.cos(np.radians(cap))]); G_ = np.gradient(N_, axis=0); t_ = unit(G_); up = unit(n - (t_ @ n)[:, None] * t_); sd = np.cross(t_, up)
-        G = N_[:, None] + (sd[:, None] * np.cos(a)[None, :, None] + up[:, None] * np.sin(a)[None, :, None]) * R[:, None, None]; G[:, -1] = G[:, 0]
-        s_ = np.repeat(np.concatenate([q, q[-1] + np.linspace(.2, .8, len(cap)) * r1 * h]) / q[-1], nu + 1); wd = (.42 * smooth(.80, 1.08, s_))[:, None]
-        for s, k in ((1, 'L'), (-1, 'R')):
-            fl = lambda v: v * np.array([s, 1, 1.0]); m = grid(fl(G), mat='skin', name=f'{nm}_{k}'); m.col = SKIN_C * (1 - wd) + BLUSH * wd; m.line = smooth(.20, .42, s_); m = orient(solid.close(m)); m.uv = np.tile([[(i + 1) / 16, 0.0]], (len(m.v), 1)); out.append(m)
-            if nails:
-                u1 = up[len(P) - 1]; fw = unit(e * .985 - u1 * .17); u2 = unit(u1 - fw * (u1 @ fw)); m = nail(tc + u2 * r1 * h * .86 + fw * r1 * h * .06, np.cross(u2, fw), fw, u2, r1 * h, fl, 'nail_' + k, hl=.80, hw=.62, tk=.17, col='#fbdad3', line=0.0); m.uv = np.tile([[(i + 1) / 16, 0.0]], (len(m.v), 1)); out.append(m)
-    return out
+    m = grid(k(G), mat='skin', name=name); m.col = np.repeat(rgb(col)[None], len(m.v), 0); m.line = np.full(len(m.v), line); m.how = dict(loose=dict(web=1.3, mmd=2.0, vrc=2.4)); return m
 
 
 # 손금 (손뼈 틀에서 본 (손끝 쪽, 엄지 쪽) 자리, 굵기): 엄지 두덩을 도는 선과 손가락 밑을 지나는 선. 가까이 봐야 보일 만큼 옅게
 CREASE = [([(13.0, 9.4), (11.8, 6.0), (9.4, 3.3), (6.2, 1.8), (3.2, 1.4)], 1.0), ([(12.0, -9.6), (12.9, -5.8), (13.4, -1.6), (13.9, 2.2)], .8)]
+PANT = (552.0, 704.0, 851.0)                                 # 속바지 그림이 덮는 높이, 둘레 각도를 재는 중심 깊이
 PALM = (-2.0, 19.0, -16.0, 16.0)                              # 손바닥 그림이 덮는 자리 (손끝 쪽 처음·끝, 엄지 쪽 처음·끝)
-
-
-def palm(m):
-    """손바닥 면을 'palm' 재질로 나누고 그림 자리를 매김. 살색은 정점 색 그대로이고, 그림은 손금만 덧칠함 (가장자리는 흰색이라 이음매가 없음)"""
-    w, T, f, n, z = hand_frame(); h = SX * HAND_K; q = (np.stack([np.abs(m.v[:, 0]), m.v[:, 1], m.v[:, 2]], 1) - w) / h; a, b, c = q @ f / LONGH, q @ n, q @ z; t = m.tri()
-    on = (np.abs(m.v[:, 0]) > 100 * SX) & (a > PALM[0]) & (a < PALM[1]) & (c > PALM[2]) & (c < PALM[3]) & (b < -1.5) & (np.abs(m.uv[:, 0]) < 1e-6)
-    fn = np.cross(m.v[t[:, 1]] - m.v[t[:, 0]], m.v[t[:, 2]] - m.v[t[:, 0]]); fn[:, 0] *= np.sign(m.v[t[:, 0], 0]); k = on[t].all(1) & (m.tm == m.mats.index('skin')) & ((fn @ n) < -.25 * np.linalg.norm(fn, axis=1))
-    u = np.unique(t[k]); m.uv[u] = np.stack([(c[u] - PALM[2]) / (PALM[3] - PALM[2]), (a[u] - PALM[0]) / (PALM[1] - PALM[0])], 1); m.mats = m.mats + ['palm']; m.tm = np.where(k, len(m.mats) - 1, m.tm); return m
 
 
 def tex_palm():
@@ -314,26 +299,6 @@ def tex_palm():
         p = [(y, x) for x, y in pts]
         for wd, al in ((2.8, .13), (1.6, .16), (.8, .18)): c.stroke(p, wd * k, '#f4d3cb', al, taper=True, n=48)
     return c.png()
-
-
-def toes(nails=True):
-    """발가락 다섯 쌍: 저마다 마디가 살짝 솟고 끝이 동그란 닫힌 통. 발과 합치면 사이에 또렷한 골이 생김. 발톱은 얇게 얹은 판"""
-    out = []; n = 16 if DETAIL >= 1 else 10 if DETAIL >= .45 else 8; a = np.linspace(-np.pi, np.pi, n + 1)
-    tt, cap = ([0, .22, .42, .60, .78, .92, 1.0], [22, 42, 60, 76]) if DETAIL >= 1 else ([0, .5, 1.0], [35, 66])
-    for s, k in ((1, 'L'), (-1, 'R')):
-        W_ = lambda x, y, d: B3((FX + x) * s, y, d)
-        for nm, (a0, d0), (a1, d1), r in TOES:
-            y1 = FOOT - r * .93; P = np.array([(a0, y1 - 4.6, d0), (a0 * .5 + a1 * .5, y1 - 3.0, d0 * .5 + d1 * .5 - .5), (a0 * .2 + a1 * .8, y1 - 1.0, d0 * .2 + d1 * .8), (a1, y1, d1)])
-            C = curve(P, ts=np.array(tt)); R = np.interp(tt, [0, .3, .6, .85, 1], [.98, .90, .90, .98, 1.0]) * r; e = unit(C[-1] - curve(P, ts=np.array([.93]))[0])
-            C = np.concatenate([C, C[-1] + e * r * .96 * np.sin(np.radians(cap))[:, None]]); R = np.concatenate([R, r * np.cos(np.radians(cap))]); T = unit(np.gradient(C, axis=0)); U = np.array([0, -1.0, 0]) - T * -T[:, 1:2]; U = unit(U); Sd = np.cross(T, U)
-            G = C[:, None] + Sd[:, None] * (np.cos(a)[None, :, None] * R[:, None, None]) + U[:, None] * (np.sin(a) * np.where(np.sin(a) < 0, .94, 1.0))[None, :, None] * R[:, None, None]
-            G[..., 1] = np.minimum(G[..., 1], FOOT - .15); G[:, -1] = G[:, 0]                 # 바닥에 닿는 자리는 납작하게
-            ts = np.concatenate([tt, 1 + np.linspace(.1, .4, len(cap))]); m = grid(W_(G[..., 0], G[..., 1], G[..., 2]), mat='skin', name='toe_' + k)
-            q = np.repeat(ts, n + 1); w = (.62 * smooth(.62, 1.3, q))[:, None]; m.col = SKIN_C * (1 - w) + BLUSH * w; m.line = smooth(.30, .72, q); out.append(orient(solid.close(m)))
-            if nails:                                        # 발톱: 끝마디 위쪽 앞을 보는 납작한 타원판
-                f = np.array([e[0], 0, e[2]]); f = unit(f); up = unit(np.array([0, -1.0, 0]) * .80 + f * .60); fw = unit(f - up * (f @ up)); sd = np.cross(up, fw); c = C[len(tt) - 1] + up * r * .84 + fw * r * .10
-                out.append(nail(c, sd, fw, up, r, lambda G: W_(G[..., 0], G[..., 1], G[..., 2]), 'nail_' + k))
-    return out
 
 
 def march(f, lo, hi, cell, coarse=4):
@@ -383,142 +348,18 @@ def settle(f, v, cell, n=6):
 
 
 def neck_line(th, y0, n, under=2.8):
-    """목 둘레 방향 th(0 앞, + 왼쪽)마다, 높이 y0(방향마다)에서 속옷 목둘레선 바로 아래까지 살 겉면을 따라 내려가는 점 [방향, n, (dx, y, d)] (px).
+    """목 둘레 방향 th(0 앞, + 왼쪽)마다, 높이 y0(방향마다)에서 속옷 목둘레선 바로 아래까지 살 겉면을 따라 내려가는 점 [방향, n, (dx, y, d)] (px). n: 점 수, 또는 내려간 정도 (0~1) 들
     몸의 음함수를 그대로 따라가므로 얼굴 메시의 목이 몸과 정확히 이어짐. under: 목둘레선을 지나 천 밑으로 들어가는 길이"""
     y = np.arange(318.0, 376.0, .25); A, Yg = np.meshgrid(th, y, indexing='ij'); c = NECK_AX[0][2] + (NECK_AX[1][2] - NECK_AX[0][2]) * (Yg - NECK_AX[0][1]) / (NECK_AX[1][1] - NECK_AX[0][1])
     at = lambda r: (np.sin(A) * r, c - np.cos(A) * r); f = lambda r: body_sdf(B3(at(r)[0].ravel(), Yg.ravel(), at(r)[1].ravel())).reshape(A.shape)
     r = np.arange(6.0, 72.0, 1.0); G = np.stack([f(np.full(A.shape, k)) for k in r]); k = np.argmax(G > 0, 0); lo, hi = r[np.maximum(k - 1, 0)], r[k]      # 축에서 바깥으로 나가며 처음 만나는 겉면
     lo, hi = np.broadcast_to(lo, A.shape).copy(), np.broadcast_to(hi, A.shape).copy()
     for _ in range(18): m = (lo + hi) / 2; i = f(m) < 0; lo, hi = np.where(i, m, lo), np.where(i, hi, m)
-    x, d = at(lo); out = np.zeros((len(th), n, 3)); F = neckline(np.abs(x), d) - under
+    x, d = at(lo); at_ = np.linspace(0, 1, n) if np.ndim(n) == 0 else np.array(n, float); out = np.zeros((len(th), len(at_), 3)); F = neckline(np.abs(x), d) - under
     for i in range(len(th)):
         e = np.argmax(F[i] > 0); assert F[i, e] > 0, '목둘레선을 못 만남'
-        P = np.stack([x[i], y, d[i]], 1)[(y >= y0[i]) & (np.arange(len(y)) <= e)]; q = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); out[i] = np.stack([np.interp(np.linspace(0, q[-1], n), q, P[:, j]) for j in range(3)], 1)
+        P = np.stack([x[i], y, d[i]], 1)[(y >= y0[i]) & (np.arange(len(y)) <= e)]; q = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); out[i] = np.stack([np.interp(at_ * q[-1], q, P[:, j]) for j in range(3)], 1)
     return out
-
-
-class Stretch:
-    """손목·발목 아래를 크게 늘린 공간. 여기서 면을 고르게 짜면 실제로는 손·발이 촘촘해짐"""
-    def __init__(self):
-        w, T, f, n, z = hand_frame()
-        lim = lambda p: (p[:, 0] > 100 * SX) & (p[:, 1] > w[1] - 150 * S)
-        # (기준점, 방향, 배율, 전이 길이, 골라내기, 늘어난 만큼 바깥으로 미는 방향)
-        self.z = [(w, f, 2.9, 16 * SX, lambda p: lim(p) & ((p - w) @ f > 0), n * 26 * SX),
-                  (B3(FX, 880, 846), np.array([0, -1.0, 0]), 1.7, 20 * SX, lambda p: (p - B3(0, 880, 846)) @ np.array([0, -1.0, 0]) > 0, np.array([30 * SX, 0, 0]))]
-        self.t = []
-        for _, _, k, reach, *_ in self.z:
-            a = np.linspace(0, 1.2, 4001)
-            sc = 1 + (k - 1) * smooth(0, reach, a)
-            self.t.append((a, sc, np.concatenate([[0], np.cumsum((sc[1:] + sc[:-1]) / 2 * np.diff(a))])))
-
-    def go(self, p, inv=False):
-        g = np.sign(p[:, :1]); g[g == 0] = 1
-        q = p * np.concatenate([g, np.ones((len(p), 2))], 1)
-        for (o, f, k, r, sel, off), (a, sc, G) in zip(self.z, self.t):
-            m = sel(q)
-            d = q[m] - o
-            if inv:
-                b = np.interp(d @ f, G, a)
-                c = np.interp(b, a, sc)[:, None]
-                d = d - off * (c - 1)
-                q[m] = o + f * b[:, None] + (d - (d @ f)[:, None] * f) / c
-            else:
-                h = d @ f
-                c = np.interp(h, a, sc)[:, None]
-                q[m] = o + f * np.interp(h, a, G)[:, None] + (d - h[:, None] * f) * c + off * (c - 1)
-        q[:, 0] *= g[:, 0]
-        return q
-
-
-def remesh(v, t, faces, f, cell, loose=1.2):
-    """좌우 대칭을 지키며 전부 사각형으로 다시 짜고, 표면에 다시 붙임. loose: 칸 가운데가 겉면에서 벗어나도 되는 정도 (cell 의 배수)"""
-    import bpy
-    import bmesh
-    K = 40.0                                                 # 작은 치수에서는 QuadriFlow 가 변 길이를 0 으로 봄
-    me = bpy.data.meshes.new('b'); W = Stretch(); me.from_pydata((W.go(v) * K).tolist(), [], t.tolist())
-    o = bpy.data.objects.new('b', me); bpy.context.scene.collection.objects.link(o)
-    bpy.context.view_layer.objects.active = o; o.select_set(True)
-    md = o.modifiers.new('d', 'DECIMATE'); md.ratio = min(1, 110000 / len(t))
-    bpy.ops.object.modifier_apply(modifier='d')
-    bm = bmesh.new(); bm.from_mesh(o.data)
-    bmesh.ops.dissolve_degenerate(bm, dist=.02, edges=bm.edges[:])
-    bmesh.ops.triangulate(bm, faces=bm.faces[:])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    bm.to_mesh(o.data); bm.free()
-    src = o.data.copy(); best = None
-    for k in range(12):                                      # 대칭축에서 면이 겹치거나, 칸이 지나치게 커서 겉면에서 벗어나는 경우가 있어 다시 짬
-        o.data = src.copy()
-        o.data.use_mirror_x = True
-        r = bpy.ops.object.quadriflow_remesh(use_mesh_symmetry=True, use_preserve_sharp=False, use_preserve_boundary=False, smooth_normals=False, mode='FACES', target_faces=faces + (-1) ** k * 350 * ((k + 1) // 2), seed=1 + k)
-        if 'FINISHED' not in r:
-            continue
-        bm = bmesh.new(); bm.from_mesh(o.data)
-        bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=.02)
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-        bad = sum(not e.is_manifold for e in bm.edges) + sum(not x.is_manifold for x in bm.verts)
-        if bad:
-            print('사각형', len(bm.faces), '열린 변', bad); bm.free(); continue
-        bm.to_mesh(o.data); bm.free(); me = o.data
-        vv = W.go(np.array([x.co[:] for x in me.vertices]) / K, True)
-        q = np.array([p.vertices[:] for p in me.polygons if len(p.vertices) == 4], int).reshape(-1, 4)
-        tt = np.array([p.vertices[:] for p in me.polygons if len(p.vertices) == 3], int).reshape(-1, 3)
-        mid = np.abs(vv[:, 0]) < 1e-3
-        vv = settle(f, vv, cell); vv[mid, 0] = 0
-        off = np.abs(f(vv[q].mean(1))); far = float(off.max()) / cell      # 칸 가운데가 겉면에서 벗어난 정도 (칸이 크거나 접히면 커짐)
-        print('사각형', len(q), '/', len(q) + len(tt), '열린 변 0, 겉면에서 벗어난 최대', round(far, 2))
-        if best is None or far < best[0]: best = (far, vv, q, tt, mid)
-        if far < loose: break
-    if best is None:
-        raise RuntimeError('사각 재배치 실패')
-    _, vv, q, tt, mid = best; bpy.data.objects.remove(o)
-    # 면을 따라 고르게 펴기: 삐뚤어진 칸 때문에 윤곽선에 생기는 작은 턱을 없앰
-    e = np.concatenate([q[:, [i, (i + 1) % 4]] for i in range(4)] + [tt[:, [i, (i + 1) % 3]] for i in range(3)]) if len(tt) else np.concatenate([q[:, [i, (i + 1) % 4]] for i in range(4)])
-    e = np.unique(np.sort(e, 1), axis=0); dg = np.bincount(e.ravel(), minlength=len(vv))[:, None]
-    for _ in range(8):
-        s = np.zeros_like(vv); np.add.at(s, e[:, 0], vv[e[:, 1]]); np.add.at(s, e[:, 1], vv[e[:, 0]]); n = unit(grad(f, vv, cell * .5)); d = s / np.maximum(dg, 1) - vv; d -= (d * n).sum(1, keepdims=True) * n
-        vv = settle(f, vv + d * .5, cell, 2); vv[mid, 0] = 0
-    return vv, q, tt
-
-
-def slice_field(v, t, F, lock=None):
-    """삼각형을 F=0 선에서 잘라 경계가 매끈하게. 선 가까이 있는 점은 선 위로 옮겨 얇은 조각이 생기지 않게 함"""
-    v, F = v.copy(), F.copy()
-    lock = np.zeros(len(v), bool) if lock is None else lock.copy()
-    F[np.abs(F) < 1e-9] = 0
-    edges_ = lambda: np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1), axis=0)
-    u = edges_()
-    for _ in range(3):
-        c = u[F[u[:, 0]] * F[u[:, 1]] < 0]
-        w = F[c[:, 0]] / (F[c[:, 0]] - F[c[:, 1]])
-        i = np.where(w < .5, c[:, 0], c[:, 1]); q = np.minimum(w, 1 - w)
-        p = v[c[:, 0]] * (1 - w[:, None]) + v[c[:, 1]] * w[:, None]
-        ok = (q < .22) & ~lock[i]
-        i, q, p = i[ok], q[ok], p[ok]
-        o = np.argsort(-q)                                   # 가장 가까운 교차점이 마지막에 남도록
-        v[i[o]] = p[o]; F[i[o]] = 0
-    s = np.sign(F).astype(int)
-    cut = u[s[u[:, 0]] * s[u[:, 1]] < 0]
-    w = F[cut[:, 0]] / (F[cut[:, 0]] - F[cut[:, 1]])
-    base = len(v)
-    idx = {(a, b): base + i for i, (a, b) in enumerate(map(tuple, cut))}
-    e = lambda a, b: idx[(a, b) if a < b else (b, a)]
-    out = []
-    for a, b, c in t:
-        q = (s[a], s[b], s[c])
-        if not (1 in q and -1 in q):
-            out.append((a, b, c)); continue
-        if 0 in q:                                           # 꼭짓점 하나가 선 위: 둘로
-            k = q.index(0)
-            a, b, c = [(a, b, c), (b, c, a), (c, a, b)][k]
-            m = e(b, c)
-            out += [(a, b, m), (a, m, c)]; continue
-        k = 0 if q[1] == q[2] else 1 if q[0] == q[2] else 2   # 혼자 다른 쪽
-        a, b, c = [(a, b, c), (b, c, a), (c, a, b)][k]
-        m, n = e(a, b), e(a, c)
-        out += [(a, m, n), (m, b, c), (m, c, n)]
-    nv = v[cut[:, 0]] * (1 - w[:, None]) + v[cut[:, 1]] * w[:, None]
-    F = np.concatenate([F, np.zeros(len(cut))])
-    return np.vstack([v, nv]), np.array(out), F
 
 
 def cloth_field(p):
@@ -539,67 +380,6 @@ def shade_field(p):
     y = SOLE - p[:, 1] / S
     x = np.abs(p[:, 0]) / SX
     return y - 10.0 - 3.2 * np.sin((x - FX) * .16 + p[:, 2] * 9), (y > 690) & (x < 110)
-
-
-def unneck(v, t, kind):
-    """목은 얼굴 메시가 목둘레 속까지 이어서 가짐(face.py): 몸에서는 떼어 내고, 목둘레 안쪽을 얕게 파인 안감으로 막음"""
-    from scipy.sparse import coo_matrix
-    from scipy.sparse.csgraph import connected_components
-    k = np.flatnonzero(kind == 0); f = t[k]; n = len(v); e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]]])
-    lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)), directed=False)[1]; top = np.unique(f)[np.argmax(v[np.unique(f), 1])]
-    cut = k[lab[f[:, 0]] == lab[top]]; g = t[cut]; d = np.concatenate([g[:, [0, 1]], g[:, [1, 2]], g[:, [2, 0]]]); have = {(a, b) for a, b in d.tolist()}; nx = {a: b for a, b in d.tolist() if (b, a) not in have}
-    a = next(iter(nx)); L = [a]
-    while nx[L[-1]] != a: L.append(nx[L[-1]])
-    assert len(L) == len(nx), '목둘레가 한 줄이 아님'
-    L = np.array(L); p = v[L]; c = p.mean(0); m = len(L); i, j = np.arange(m), (np.arange(m) + 1) % m; rings, idx, T = [L], n, []
-    new = [c * [0, 1, 1] + (p - c * [0, 1, 1]) * [f_, .55 if q else .8, f_] - [0, q_ * S, 0] for q, (f_, q_) in enumerate(((.90, 3.4), (.60, 7.6)))]
-    for q in new: rings.append(np.arange(idx, idx + m)); idx += m
-    for a_, b_ in zip(rings, rings[1:]): T += [np.stack([a_[i], a_[j], b_[j]], 1), np.stack([a_[i], b_[j], b_[i]], 1)]
-    T.append(np.stack([rings[-1][i], rings[-1][j], np.full(m, idx)], 1)); v = np.concatenate([v] + new + [new[-1].mean(0)[None] - [0, .8 * S, 0]])
-    keep = np.ones(len(t), bool); keep[cut] = False; T = np.concatenate(T); return v, np.concatenate([t[keep], T]), np.concatenate([kind[keep], np.full(len(T), 4)])
-
-
-def body():
-    cell = 1.0 * SX
-    lo, hi = B3(-196, 948, 930), B3(196, 268, 762)
-    v, t = march(body_sdf, np.minimum(lo, hi), np.maximum(lo, hi), cell)
-    v, q, t = remesh(v, t, 17000 if DETAIL >= 1 else 4600 if DETAIL >= .45 else 2900, body_sdf, cell, 1.2 if DETAIL >= 1 else 2.6 if DETAIL >= .45 else 3.6)
-    t = np.concatenate([np.stack([q[:, [0, 1, 2]], q[:, [0, 2, 3]]], 1).reshape(-1, 3), t]) if len(q) else t
-    # 속옷 경계에서 자르고 천 두께만큼 띄움
-    BAND = 1.8
-    v, t, F = slice_field(v, t, cloth_field(v)[0])
-    on0 = np.abs(F) < 1e-9
-    v, t, G = slice_field(v, t, cloth_field(v)[0] - BAND, on0)
-    on0 = np.concatenate([on0, np.zeros(len(v) - len(on0), bool)]); on1 = np.abs(G) < 1e-9
-    v, t, Y = slice_field(v, t, cloth_field(v)[1] - WAIST_Y, on0 | on1)
-    k = len(v) - len(on0)
-    on0, on1 = np.concatenate([on0, np.zeros(k, bool)]), np.concatenate([on1, np.zeros(k, bool)])
-    keep = np.zeros(len(v), bool)
-    for lv in (763.0, 766.0):                                # 그늘 경계에도 선을 둬서 번지지 않게
-        v, t, G = slice_field(v, t, shade_field(v)[0] - lv, keep)
-        k = len(v) - len(keep)
-        keep = np.concatenate([keep, np.zeros(k, bool)]) | (np.abs(G) < 1e-9)
-        on0, on1, Y = np.concatenate([on0, np.zeros(k, bool)]), np.concatenate([on1, np.zeros(k, bool)]), np.concatenate([Y, np.ones(k)])
-    F, y = cloth_field(v)
-    F[on0], F[on1] = 0, BAND
-    y[np.abs(Y) < 1e-9] = WAIST_Y
-    n = unit(grad(body_sdf, v, cell * .5))
-    v = v + n * (np.clip(F / BAND, 0, 1) * 1.3 * SX)[:, None]
-    skin, shirt, short, edge, lin_ = rgb('#feefe9'), rgb('#f6f3fa'), rgb('#e9e6f2'), rgb('#b9b3cb'), rgb('#c9c3d9')
-    ft = F[t].mean(1); yt = y[t].mean(1)
-    # 색이 바뀌는 곳에서만 꼭짓점을 나눔 (위치는 같음)
-    kind = np.where(ft < 0, 0, np.where(ft < BAND, 1, np.where(yt < WAIST_Y, 2, 3)))
-    v, t, kind = unneck(v, t, kind)
-    key = np.stack([t.reshape(-1), np.repeat(kind, 3)], 1)
-    u, inv = np.unique(key, axis=0, return_inverse=True)
-    m = Mesh(v[u[:, 0]], None, inv.reshape(-1, 3), col=np.array([skin, edge, shirt, short, lin_])[u[:, 1]], mat='skin', name='body', line=np.where(u[:, 1] == 4, 0.0, 1.0))
-    on = u[:, 1] == 0; m.col[on] = skin_col(m.v[on])
-    m.mats = ['skin', 'plain']; m.tm = (kind > 0).astype(int)
-    from geo import volume
-    if volume(m) < 0:
-        m.t = m.t[:, ::-1]
-    m.nrm = normals(m)
-    return m
 
 
 # ---------------------------------------------------------------- 꼬리

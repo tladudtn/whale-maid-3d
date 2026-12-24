@@ -1,4 +1,4 @@
-"""검사를 한꺼번에 돌리고 기준(checks/baseline = v5.1 의 결과)과 달라진 줄만 보여 줌. 전체 결과는 build/check/<이름>.txt
+"""검사를 한꺼번에 돌리고 기준(checks/baseline = v5.2 의 결과)과 달라진 줄만 보여 줌. 전체 결과는 build/check/<이름>.txt
 python checks/run.py                모두
 python checks/run.py closed page    고른 것만
 python checks/run.py --save [이름]   지금 결과를 새 기준으로 (모양을 일부러 바꿔 숫자가 달라졌을 때)
@@ -22,6 +22,8 @@ CHECKS = {                                                   # 이름: (설명, 
     'strict': ('까다로운 휴대폰 드라이버 흉내', [py(f'checks/strict.py out/model.html {W}/strict_{m}.png {m}') for m in ('names', 'tones', 'all')], [(r'오류 없음', 3)], None),
     'site': ('공유용 페이지 = 뷰어 페이지', [py('checks/sitetest.py')], [(r'다른 픽셀 0 /', 7)], r'다른 픽셀 [1-9]'),
     'leak': ('옷 밖으로 나온 몸', [py('checks/leak.py')], [], None),
+    'hairgap': ('두상-머리카락 간격', [py('checks/hairgap.py')], [(r'^간격 기준 안$', 1)], None),
+    'sway': ('흔들림 폭, 단단한 리본', [py('checks/swaycheck.py')], [(r'^흔들림 기준 안$', 1)], None),
     'tail_web': ('꼬리-치마 (웹)', [py('checks/pierce.py web')], [], None),
     'tail_mmd': ('꼬리-치마 (MMD)', [py('checks/pierce.py mmd build/light.pkl')], [], None),
     'tail_vrm': ('꼬리-치마 (VRM)', [py('checks/pierce.py vrm build/lite.pkl')], [], None),

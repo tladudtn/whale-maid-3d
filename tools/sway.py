@@ -5,7 +5,7 @@ import pickle, sys
 import numpy as np
 import rig
 from riglab import RigLab
-GROUP = (('뒷머리 가운데', ('hair0', 'hair1')), ('뒷머리 바깥', ('hair2', 'hair3')), ('옆머리', ('strand',)), ('더듬이', ('ahoge',)))
+GROUP = (('뒷머리 가운데', ('hair0', 'hair1')), ('뒷머리 바깥', ('hair2', 'hair3')), ('옆머리', ('strand',)), ('바보털', ('ahoge',)))
 K = rig.Skin(); TIP = [b.name for b in K.bones if b.kind == 'hair' and not any(c.parent == b.name for c in K.bones)]
 
 
