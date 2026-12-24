@@ -32,7 +32,7 @@ CHECKS = {                                                   # 이름: (설명, 
     'ribbon_mmd': ('리본-옷 (MMD)', [py('checks/pierce_ribbon.py mmd build/light.pkl')], [], None),
     'ribbon_vrm': ('리본-옷 (VRM)', [py('checks/pierce_ribbon.py vrm build/lite.pkl')], [], None),
     'limbs': ('팔다리-옷 (웹)', [py('checks/pierce_all.py')], [], None),
-    'unity': ('유니티 묶음, FBX', [py(f'src/unitypkg.py {W}/face.unitypackage'), py(f'checks/unity_package.py {W}/face.unitypackage'), py('checks/unity_fx.py'), py('checks/fbx_keys.py')], [(r'모델에 없는 것 없음', 1), (r'^문제 0$', 1), (r'어긋남 0 ', 1), (r'이름 차이 없음', 1)], None),
+    'unity': ('유니티 묶음, FBX', [['bash', 'checks/unity_refs.sh'], py(f'src/unitypkg.py {W}/face.unitypackage'), py(f'checks/unity_package.py {W}/face.unitypackage'), py('checks/unity_fx.py'), py('checks/fbx_keys.py')], [(r'모델에 없는 것 없음', 1), (r'^문제 0$', 1), (r'어긋남 0 ', 1), (r'이름 차이 없음', 1)], None),
 }
 NOISE = re.compile(r'GL Driver|^LOG|404|agent-proxy|DeprecationWarning')
 NUM = re.compile(r'-?\d+(?:,\d{3})*(?:\.\d+)?')
