@@ -1,0 +1,18 @@
+unitypackage 25 개 파일 840 KB
+28 항목
+클립이 쓰는 변형 19 모델에 없는 것 없음
+문제 0
+Counter({1101: 24, 1102: 11, 114: 10, 206: 8, 1107: 2, 91: 1})
+조합 2560 어긋남 0 | 전환 24
+FBX version: 7400
+점 3875 VRM 점 4087 가장 먼 짝 0.0 mm
+키 129 이름 차이 없음
+  다름 Eye_Close_L 0.144 mm
+  다름 Eye_Close_R 0.144 mm
+  다름 Eye_Joy_L 0.145 mm
+  다름 Eye_Joy_R 0.145 mm
+  다름 Face_Happy 0.145 mm
+  다름 Face_Wink 0.145 mm
+  다름 EyeClosedRight 0.144 mm
+  다름 EyeClosedLeft 0.144 mm
+어긋난 키 8

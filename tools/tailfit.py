@@ -1,5 +1,5 @@
 """삼면도 보기의 꼬리 자세: 세 그림의 꼬리 윤곽에 맞는 관절 각도를 지금 값(data/tailpose.json)에서 시작해 다시 맞춤. 꼬리 모양이나 꼬리 뼈를 바꿨을 때만 필요
-DETAIL=.5 python tools/tailfit.py [--save]   data/tailpose.json = 보기 -> {뼈: 회전 벡터, shift: 이동}. --save 가 없으면 값만 보여 줌"""
+DETAIL=.5 python tools/tailfit.py [--save]   data/tailpose.json = 보기 -> {뼈: 회전 벡터, shift: 이동}. --save 가 없으면 값만 보여 줌 (나아진 보기만 바꿈)"""
 import _path
 import here
 import ctypes, json, sys
@@ -90,9 +90,10 @@ def solve(x0, seed, sig, iters=320, sc=.5, cap=.60):
 
 if __name__ == '__main__':
     J = json.load(open('data/tailpose.json')); res_ = {}; x0_ = lambda v: np.concatenate([J[v][n] for n in NAMES])
+    def take(name, x, a0, a, shift, more=''):                # 겹침이 나아졌을 때만 새 값으로
+        print(name, '윤곽 겹침', round(float(a0), 3), '->', round(float(a), 3), '' if a > a0 else '(지금 값 유지)', '각도', np.round(np.degrees(np.linalg.norm(x[:24].reshape(8, 3), axis=1))).astype(int).tolist(), more, flush=True)
+        res_[name] = dict({n: np.round(x[3 * i:3 * i + 3], 4).tolist() for i, n in enumerate(NAMES)}, shift=shift) if a > a0 else J[name]
     for name, q in (('front', front), ('side', side)):
-        x0 = x0_(name); x, a, _, c = fit(q, False, x0, iters=170, sig=.06, ref=x0, lam=.02, cap=.9); a0 = fit(q, False, x0, iters=1, sig=1e-6, ref=x0, cap=.9)[1]
-        print(name, '윤곽 겹침', round(a0, 3), '->', round(a, 3), '각도', np.round(np.degrees(np.linalg.norm(x[:24].reshape(8, 3), axis=1))).astype(int).tolist(), flush=True); res_[name] = dict({n: np.round(x[3 * i:3 * i + 3], 4).tolist() for i, n in enumerate(NAMES)}, shift=[0, 0, 0])
-    x0 = np.r_[x0_('back'), J['back']['shift']]; a0 = solve(x0, 1, 1e-6, iters=1, cap=.8)[1]; x, a, c, u = solve(x0, 1, .07, iters=200, cap=.8)
-    print('back 밑단 아래 겹침', round(a0, 3), '->', round(a, 3), '치마 밖', round(float(u), 1), 'px', flush=True); res_['back'] = dict({n: np.round(x[3 * i:3 * i + 3], 4).tolist() for i, n in enumerate(NAMES)}, shift=np.round(x[24:], 4).tolist())
+        x0 = x0_(name); a0 = fit(q, False, x0, iters=1, sig=1e-6, ref=x0, cap=.9)[1]; x, a, _, _ = fit(q, False, x0, iters=170, sig=.06, ref=x0, lam=.02, cap=.9); take(name, x, a0, a, [0, 0, 0])
+    x0 = np.r_[x0_('back'), J['back']['shift']]; a0 = solve(x0, 1, 1e-6, iters=1, cap=.8)[1]; x, a, _, u = solve(x0, 1, .07, iters=200, cap=.8); take('back', x, a0, a, np.round(x[24:], 4).tolist(), f'치마 밖 {float(u):.1f}px')      # 뒤는 밑단 아래만 잼
     if '--save' in sys.argv: json.dump(res_, open('data/tailpose.json', 'w'), indent=0); print('data/tailpose.json 에 저장')

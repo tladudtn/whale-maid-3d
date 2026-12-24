@@ -49,7 +49,7 @@ pack() {
 keep() {                                                     # 비교에 쓰는 것만, 저장소와 같은 자리 이름으로
   local d="build/keep/$1" f; rm -rf "$d"; mkdir -p "$d/out" "$d/build/page"
   cp out/{lab,model}.html out/{all_q,page}.glb "$d/out/"; cp build/page/motion.bin "$d/build/page/"
-  for f in parts_raw parts light lite light_atlas lite_atlas; do cp "build/$f.pkl" "$d/build/"; done
+  cp build/{parts,light,lite}.pkl "$d/build/"
   cp build/whale_maid.vrm "$d/build/"; cp -r build/pmx "$d/build/pmx"; echo "남김: $d ($(du -sh "$d" | cut -f1))"
 }
 
