@@ -25,27 +25,34 @@ def weighted():
     P = parts.build()
     for p in P:
         if p['cat'] != '얼굴':
-            p['meshes'] = [solid.tidy_ok(m, .0012) for m in p['meshes']]
-    K = rig.Skin(); T = rig.pose(K, rig.arm_pose(K, 8)); keep = []; K.bind(P)
+            p['meshes'] = [m if getattr(m, 'lat', None) else solid.tidy_ok(m, .0012) for m in p['meshes']]
+    K = rig.Skin(); K.bind(P); shade(P, K); return P, K
+
+
+def shade(P, K, **how):
+    """그늘은 팔을 벌린 자세에서 계산 (팔을 내린 자세로 하면 소매 그늘이 몸판과 치마에 짙게 남음)"""
+    T = rig.pose(K, rig.arm_pose(K, 8)); keep = []
     for p in P:
         for m in p['meshes']:
             keep.append((m, m.v, m.nrm)); m.rest = m.v      # rest: 팔을 벌리기 전 자리 (손의 자리를 찾을 때 씀)
             m.v, m.nrm = rig.deform(m.v, m.bi, m.bw, T), rig.deform_n(m.nrm, m.bi, m.bw, T)
-    bake.bake_split(P)
+    bake.bake_split(P, **how)
     for m, v, n in keep:
         m.v, m.nrm = v, n; del m.rest
-    return P, K
 
 
 if __name__ == '__main__':
     import slim, sys
     M = mats.table()
-    if 'again' in sys.argv: P, K = pickle.load(open('build/parts_raw.pkl', 'rb')), rig.Skin(); K.bind(P)      # 면 줄이기부터 다시 (모양은 그대로일 때)
+    old = {'again', 'page'} & set(sys.argv)
+    if 'page' in sys.argv: P, K = pickle.load(open(sys.argv[2], 'rb')), rig.Skin(); K.bind(P)      # python src/build.py page build/prev_slim.pkl: 이미 줄인 파츠로 GLB 와 페이지 데이터만 (tools/prev.py 로 고친 것을 뷰어에서 볼 때)
+    elif 'again' in sys.argv: P, K = pickle.load(open('build/parts_raw.pkl', 'rb')), rig.Skin(); K.bind(P)      # 면 줄이기부터 다시 (모양은 그대로일 때)
     else: P, K = weighted(); pickle.dump(P, open('build/parts_raw.pkl', 'wb'))
-    print(slim.all(P, 'web', M)); pickle.dump(P, open('build/parts.pkl', 'wb'))
+    if 'page' not in sys.argv: print(slim.all(P, 'web', M, say=True))
+    pickle.dump(P, open('build/parts.pkl', 'wb'))
     w, _, f, _, _ = body.hand_frame()
     INFO = {'chin': CH, 'headH': HEAD_H, 'lift': (SOLE - body.FOOT) * KY / 100, 'hand': (w + f * .22).tolist(), 'faces': {k: [n, m] for k, (n, m) in expr.EXPRESS.items()}}
-    TR = pickle.load(open('build/tracks.pkl', 'rb'))['tracks'] if 'again' in sys.argv else motion.tracks(motion.Maker())
+    TR = pickle.load(open('build/tracks.pkl', 'rb'))['tracks'] if old else motion.tracks(motion.Maker())
     d, tris = glb.export(P, M, CREDIT, extras=INFO, skel=K, clips=TR)
     open('out/whale_maid_v4.glb', 'wb').write(d)
     pickle.dump(dict(info=INFO, tracks=TR), open('build/tracks.pkl', 'wb'))      # bake.py 가 흔들림을 계산해 넣을 때 씀

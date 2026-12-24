@@ -2,6 +2,7 @@
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
+import lattice
 import solid
 from geo import *
 from paint import Canvas
@@ -656,7 +657,7 @@ def tail():
         f_ = grid(np.concatenate([g_, g_[:1]], 0), uv=np.stack([.5 + .15 * ed, np.full(ed.shape, .985)], -1), mat='tail', name='fluke')
         f_.col = np.repeat(gv.reshape(-1, 1), 3, 1)
         out.append(f_)
-    return [solid.union(out, 'tail')]
+    return [lattice.stack(out, 'tail')]
 
 
 def fluke_up(A):

@@ -316,7 +316,9 @@ class Skin:
             m = B_['base'][0]; x, y, d = px(m.v); ax = np.abs(x); W = self.new(len(x)); r = np.arange(len(x))
             for k in range(4): np.add.at(W, (r, m.bi[:, k]), m.bw[:, k])
             on = S_(36, 50, ax) * S_(376, 394, y) * S_(484, 452, y); i = np.where(on > 0)[0]; s = (.6 * on[i] * S_(26, 14, self.outer[0].query(m.v[i])[0] / SXY))[:, None]
-            W[i] = W[i] * (1 - s) + self.copy_from(m.v[i], None, 0) * s; m.bi, m.bw = top4(self.soften(m, W, on > .02, 3.0))
+            W[i] = W[i] * (1 - s) + self.copy_from(m.v[i], None, 0) * s
+            if self.gusset: s = (.75 * on[i] * S_(8, 5.5, self.gusset[0].query(m.v[i])[0] / SXY))[:, None]; W[i] = W[i] * (1 - s) + self.copy_from(m.v[i], None, 0, self.gusset) * s      # 겨드랑이 속감에 붙은 살갗은 속감을 따라감
+            m.bi, m.bw = top4(self.soften(m, W, on > .02, 3.0))
 
     # ---- 파츠별
     def weights(self, pid, m):
@@ -404,7 +406,8 @@ class Skin:
             else: W = self.soften(m, W, free, 11.0)
             self.skirt(W, x, y, d, ~sl & ~inner & (y > 494))
             # 안감: 맞은편 겉면과 같은 값
-            self.outer = self.samples(m, W, np.isin(tm, [mats.index(q) for q in ('dress', 'sleeve')]))
+            gus = np.isin(np.arange(n), piece(m, 'gusset'))[tri].all(1); self.outer = self.samples(m, W, np.isin(tm, [mats.index(q) for q in ('dress', 'sleeve')]) & ~gus)
+            self.gusset = self.samples(m, W, gus) if gus.any() else None
             self.under = self.samples(m, W, tm == mats.index('dress'))      # 리본이 얹히는 천 (소매는 빼고)
             W[inner] = self.copy_from(m.v[inner], m.nrm[inner], -1)
         elif pid == 'apron':
@@ -462,6 +465,11 @@ class Skin:
         W = A[inv]
         W /= np.maximum(W.sum(1, keepdims=True), 1e-9)
         return W
+
+
+def piece(m, name):
+    """겹쳐 넣은 조각(lattice.stack) 가운데 이름이 name 인 것의 점 번호"""
+    j = [L['I'].reshape(-1) for L in getattr(m, 'lat', None) or [] if L['name'] == name]; return np.unique(np.concatenate(j)) if j else np.zeros(0, int)
 
 
 def top4(W):

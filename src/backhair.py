@@ -7,6 +7,7 @@ from scipy.ndimage import gaussian_filter1d
 from scipy.spatial import cKDTree
 
 import hair
+import lattice
 from hair import EB, EC, ED, EX, band_line, dome, hair_col, sheet
 from geo import *
 
@@ -119,7 +120,7 @@ def layout():
     n = len(out); wid = np.array([13.6, 14.6, 15.0, 13.9, 14.6, 13.8, 14.6, 13.9, 14.8, 14.3, 14.6, 13.9]); e = -SPAN + np.r_[0, np.cumsum(wid)] / wid.sum() * 2 * SPAN      # 정수리 쪽 경계 (조금씩 다르게)
     RANK = dict(zip('12345678', (3.0, 2.5, 2.7, 2.9, 2.8, 2.75, 2.88, 2.85)))      # 갈라지는 자리에서 바깥에 놓인 가닥이 위. 정수리까지 같은 순서로 겹침
     A = [Strand('b_' + nm, RANK[nm[0]], ln, w, th, wprof=BROAD, top=(e[i] + e[i + 1]) / 2, var=i % 4) for i, (nm, ln, w, th) in enumerate(out)]
-    yb, lim = band_line(.35); o_ = np.linspace(0, lim, 200); yy = np.maximum.accumulate(yb(o_)) + np.arange(200) * 1e-6      # 맨 앞 가장자리는 머리띠 선을 따라감
+    yb, lim = band_line(.35); o_ = np.linspace(.3, lim, 200); yy = np.maximum.accumulate(yb(o_)) + np.arange(200) * 1e-6      # 맨 앞 가장자리는 머리띠 선을 따라감 (.3도: 좌우 가닥의 변이 꼭 겹치지 않게)
     front = lambda y: np.where(y < yy[-1], 180 - np.interp(y, yy, o_), 180 - lim)
     low = [s.a1 for s in A]; ov = 1.35
     def edge(i):
@@ -164,16 +165,26 @@ def relax(S, it=70, gap=.006, seen=None):
     return S
 
 
-def rows(s, n):
-    """줄 자리: 고르게 나누되 급히 말리는 끝은 더 촘촘히"""
+COLS = dict(b=dict(web=(0, 1, 3, 6, 9, 11, 12, 14, 16, 18), mmd=(0, 2, 4, 8, 10, 12, 15, 18), vrc=(0, 3, 6, 9, 12, 18)), i=dict(web=(0, 2, 4, 6, 8, 10, 12, 14, 16), mmd=(0, 2, 5, 8, 10, 13, 16), vrc=(0, 3, 7, 10, 16)))      # 줄일 때 남기는 단면의 점: 겉은 촘촘히, 속은 성기게
+JT, JS = 34, 50                                              # 바깥 가닥의 줄: 정수리 ~ JT(무늬가 바뀌는 높이) ~ JS(갈라지는 높이) ~ 끝
+
+
+def rows(s, n, Y=None):
+    """줄 자리: 고르게 나누되 급히 말리는 끝은 더 촘촘히. Y: 갈라지기 전까지 모든 가닥이 함께 쓰는 높이"""
     T = s.T; k = np.linalg.norm(np.gradient(T, axis=0), axis=1) / np.maximum(np.gradient(s.s), 1e-9); w = 1 + .34 * gaussian_filter1d(np.minimum(k, 9), 6); w[-12:] = np.maximum(w[-12:], w[-13] * 1.3)
     c = np.r_[0, np.cumsum((w[1:] + w[:-1]) / 2)]; i = np.interp(np.linspace(0, c[-1], n), c, np.arange(NF))
-    if s.y0 is None: j = int(np.argmin(np.abs(np.interp(i, np.arange(NF), s.y) - YS))); i[j] = np.interp(YS, s.y[:int(np.argmax(s.y))], np.arange(int(np.argmax(s.y)))); return i, j      # 무늬가 바뀌는 줄
-    return i, 0
+    if Y is None: return i, 0
+    e = int(np.argmax(s.y > SPLIT + 8)); u = np.interp(Y, np.maximum.accumulate(s.y[:e]) + np.arange(e) * 1e-7, np.arange(e)); u[0] = 0; a = np.interp(u[-1], np.arange(NF), c); return np.r_[u, np.interp(np.linspace(a, c[-1], n - len(u) + 1)[1:], c, np.arange(NF))], JT
 
 
-def mesh(s, n, sec):
-    u, h = sec; m = len(u); i, j = rows(s, n); P = s.surf(i, u, h); y = np.interp(i, np.arange(NF), s.y)
+def levels(S):
+    """바깥 가닥들이 함께 쓰는 높이: 가닥마다 고르게 나눈 높이의 평균"""
+    def one(s): e = int(np.argmax(s.y > SPLIT + 8)); y = np.maximum.accumulate(s.y[:e]) + np.arange(e) * 1e-7; l = lambda v: np.interp(v, y, s.s[:e]); g = lambda a, b, n: np.interp(np.linspace(l(a), l(b), n), s.s[:e], y); return np.r_[g(98.0, YS, JT + 1), g(YS, SPLIT - 6, JS - JT + 1)[1:]]
+    return np.mean([one(s) for s in S if s.y0 is None], 0)
+
+
+def mesh(s, n, sec, Y=None):
+    u, h = sec; m = len(u); i, j = rows(s, n, Y); P = s.surf(i, u, h); y = np.interp(i, np.arange(NF), s.y)
     if s.y0 is None: P[0] = H(CX, 98.0, 871.0)
     else: P[0] = P[0].mean(0)
     P[-1] = s.C0[-1] + s.N[-1] * s.push[-1]; X, Y, D = px(P); up = np.arange(n) <= j
@@ -183,13 +194,13 @@ def mesh(s, n, sec):
     for part, (r0, r1) in enumerate(((0, j), (j, n - 1))):
         if r1 <= r0: continue
         q = P[r0:r1 + 1]; k = r1 - r0 + 1; x_, y_, d_ = X[r0:r1 + 1], Y[r0:r1 + 1], D[r0:r1 + 1]
-        if part == 0: ph = np.degrees(np.arctan2(q[..., 0], -(q[..., 2] - (NECK_D - 868) / 100))); fi = phi_of(x_, np.maximum(y_, 200), d_); w = smooth(180, 240, y_); uv = np.stack([(120 - (ph * (1 - w) + fi * w)) / 240, (y_ - 95) / 410], -1); uv[0, :, 0] = uv[1, :, 0]; col = np.ones((k, m, 3))
+        if part == 0: ph = np.degrees(np.arctan2(q[..., 0], -(q[..., 2] - (NECK_D - 871 + 3 * smooth(98, 126, y_)) / 100))); fi = phi_of(x_, np.maximum(y_, 200), d_); w = smooth(180, 240, y_); uv = np.stack([(120 - (ph * (1 - w) + fi * w)) / 240, (y_ - 95) / 410], -1); uv[0, :, 0] = uv[1, :, 0]; col = np.ones((k, m, 3))
         else: uv = np.stack([np.broadcast_to(((u + 1) / 2 * .92 + .04 + s.var) / 4, (k, m)), np.broadcast_to((.04 + .96 * t[r0:r1 + 1])[:, None], (k, m))], -1); col = hair_col(q.reshape(-1, 3)).reshape(k, m, 3) * s.tone
         g = np.arange(k * m).reshape(k, m); f = np.stack([g[:-1], np.roll(g, -1, 1)[:-1], np.roll(g, -1, 1)[1:], g[1:]], -1).reshape(-1, 4) + base
         V.append(q.reshape(-1, 3)); UV.append(uv.reshape(-1, 2)); C.append(col.reshape(-1, 3)); TT.append(np.repeat(np.interp(i[r0:r1 + 1], np.arange(NF), s.t), m)); L.append((ink[r0:r1 + 1, None] * soft[r0:r1 + 1]).reshape(-1)); tq = np.stack([f[:, [0, 1, 2]], f[:, [0, 2, 3]]], 1).reshape(-1, 3); F.append(tq); tm.append(np.full(len(tq), part)); base += k * m
-    v, F, tm = np.concatenate(V), np.concatenate(F), np.concatenate(tm); key = np.unique(np.round(v * 20000).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1)[F]; ok = (key[:, 0] != key[:, 1]) & (key[:, 1] != key[:, 2]) & (key[:, 0] != key[:, 2]); F, tm = F[ok], tm[ok]
-    r = Mesh(v, None, F, uv=np.concatenate(UV), col=np.concatenate(C), line=np.concatenate(L), name=s.name); r.mats, r.tm = ['hair_dome', 'hair_lock'], tm
-    if volume(r) < 0: r.t = r.t[:, ::-1]
+    v = np.concatenate(V); nr = len(v) // m; I = np.arange(nr * m).reshape(nr, m); two = s.y0 is None      # 무늬가 바뀌는 줄은 두 번 들어 있음
+    r = Mesh(v, None, np.concatenate(F), uv=np.concatenate(UV), col=np.concatenate(C), line=np.concatenate(L), name=s.name); r.mats = ['hair_dome', 'hair_lock']
+    r = lattice.lat(r, nr, m + 1, I=np.concatenate([I, I[:, :1]], 1)[None], fr=(j, j + 1) if two else (), share=('b', JS + 1) if two else ('i', 0), cols=COLS['b' if two else 'i'], mr=np.r_[np.zeros(j + 1, int), np.ones(nr - j - 2, int)] if two else np.ones(nr - 1, int))
     r.nrm = normals(r); X, Y, D = px(r.v); r.nrm = unit(r.nrm * np.stack([0 * Y + 1, 1 - .85 * smooth(.78, .52, np.concatenate(TT)), 0 * Y + 1], 1))      # 정수리에서 등까지는 머리 겉면의 법선을 섞어, 가닥이 있어도 그늘이 매끈하게
     a = phi_of(X, np.maximum(Y, 200), D); o = dome(np.radians(180 - a), np.minimum(Y, 338))[1]; e = unit(np.stack([X / np.maximum(EX(Y), 1) ** 2, 0 * X, -(D - EC(Y)) / np.maximum(ED(Y), 1) ** 2], 1)); w = smooth(226, 292, Y)[:, None]; o = unit(o * (1 - w) + e * w)
     k = (np.interp(Y, [98, 260, 360, 440, 500], [1.0, .96, .80, .45, .0]) * ((r.nrm * o).sum(1) > -.15))[:, None]; r.nrm = unit(r.nrm * (1 - k) + o * k); return r
@@ -197,7 +208,7 @@ def mesh(s, n, sec):
 
 def under(S):
     """받침 층: 가닥 사이로 속이 비치지 않게 정수리에서 등까지 한 겹. 가닥의 안쪽 면을 따라 바짝 붙어, 스치는 각도에서도 가닥 밑으로 뒤가 비치지 않음"""
-    out = [s for s in S if s.y0 is None]; n = len(out); lod = 0 if DETAIL >= 1 else 1 if DETAIL >= .45 else 2; n1, n2 = ((10, 11), (6, 10), (4, 8))[lod]; y = np.r_[98.4 + (246 - 98.4) * np.linspace(0, 1, n1) ** 1.35, np.linspace(246, 404, n2)[1:]]; ph = []
+    out = [s for s in S if s.y0 is None]; n = len(out); lod = 0 if DETAIL >= 1 else 1 if DETAIL >= .45 else 2; n1, n2 = ((10, 11), (6, 10), (4, 8))[lod]; y = np.r_[101 + (246 - 101) * np.linspace(0, 1, n1) ** 1.35, np.linspace(246, 404, n2)[1:]]; ph = []
     for i, s in enumerate(out):      # 가닥마다 세 줄: 이웃과 겹치는 띠의 바로 바깥 두 줄과 가운데
         l, r_ = s.L(y), s.R(y); w = 2.7 * np.clip((y - 98) / 50, 0, 1) + .35; ph += [l + (w if i else .5)] + ([s.center(y)] if lod == 0 else []) + [r_ - (w if i < n - 1 else .5)]
     a = np.stack(ph, 1); Y = np.repeat(y[:, None], a.shape[1], 1); low = np.full(a.shape, 99.0); root = np.clip((Y - 98) / 60, 0, 1)
@@ -205,10 +216,10 @@ def under(S):
         c = s.center(y)[:, None]; hl, hr = (q[:, None] for q in s.edges(y)); u = np.where(a < c, (a - c) / np.maximum(hl, 1e-6), (a - c) / np.maximum(hr, 1e-6)); v = np.clip(u, -1, 1)
         lift = s.step(y, v) * root + (s.ta * v + s.tb * v ** 2) * ease(Y)
         o = np.interp(y, s.yo, s.of)[:, None] + lift - 2.2 * .62 * root * (1 - np.abs(v) ** 2.3); low = np.where(np.abs(u) < 1.06, np.minimum(low, o), low)
-    low = low - (.15 + (1.05, 1.3, 1.6)[lod] * np.clip((Y - 98) / 40, 0, 1) + 4.0 * smooth(372, 430, Y)); g = lambda o: sheet(a, Y, low - o)
-    m = orient(shell(g(0)[::-1], g(3.0 * np.clip((Y - 97) / 26, .1, 1))[::-1], mat='hair_lock', name='under')); m.uv = np.tile([[.10, .5]], (len(m.v), 1)); m.col = hair_col(m.v) * .93; m.line = np.zeros(len(m.v)); return m
+    low = low - ((1.2, 1.5, 1.9)[lod] + 4.0 * smooth(372, 430, Y)); g = lambda o: sheet(a, Y, low - o)
+    m = orient(shell(g(0)[::-1], g(3.0 * np.clip((Y - 97) / 26, .1, 1))[::-1], mat='hair_lock', name='under')); m.uv = np.tile([[.10, .5]], (len(m.v), 1)); m.col = hair_col(m.v) * .93; m.line = np.zeros(len(m.v)); return lattice.of(m, loose=1.8)
 
 
 def strands(info=None):
-    S = relax(layout(), seen=info); lod = 0 if DETAIL >= 1 else 1 if DETAIL >= .45 else 2; n, n2 = ((76, 46), (52, 30), (32, 17))[lod]; sec, sec2 = ((ring(7, 3), ring(6, 2)), (ring(5, 2), ring(4, 1)), (ring(4, 1), ring(3, 1)))[lod]
-    return S, [mesh(s, n if s.y0 is None else n2, sec if s.y0 is None else sec2) for s in S]
+    S = relax(layout(), seen=info); lod = 0 if DETAIL >= 1 else 1 if DETAIL >= .45 else 2; n, n2 = 84, 52; sec, sec2 = ring(13, 5), ring(11, 5); Y = levels(S)      # 정밀 모델. 줄이는 것은 lattice.py
+    return S, [mesh(s, n, sec, Y) if s.y0 is None else mesh(s, n2, sec2) for s in S]

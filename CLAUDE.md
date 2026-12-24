@@ -1,6 +1,6 @@
 # 고래 메이드 3D 모델
 
-삼면도 한 장(`data/sheet.jpg`)을 보고 **코드로** 만든 3D 모델. 파이썬이 모양·색·뼈대·동작을 만들고 웹 뷰어(html+js), MMD(PMX), VRChat(VRM·FBX·unitypackage) 세 판으로 내보낸다. 지금 판은 **v5.0**. 손으로 고친 모델 파일은 없고, 고치려면 코드를 고친다.
+삼면도 한 장(`data/sheet.jpg`)을 보고 **코드로** 만든 3D 모델. 파이썬이 모양·색·뼈대·동작을 만들고 웹 뷰어(html+js), MMD(PMX), VRChat(VRM·FBX·unitypackage) 세 판으로 내보낸다. 지금 판은 **v5.1**. 손으로 고친 모델 파일은 없고, 고치려면 코드를 고친다.
 
 - 사용자에게는 한국어로 답한다. 코드 주석도 한국어.
 - 결과는 전/후 사진으로 보여 준다. 사용자는 원본 그림과 비교해서 판단한다. **원본과의 비교는 물어보지 말고 직접** 한다(`checks/views.py`, `tools/look.py --view=front`).
@@ -31,7 +31,7 @@ $P tools/look.py build/a.png 앞 뒤 얼굴                    # 정해 둔 방�
 $P tools/look.py build/a.png 앞 --kind=mmd                 # mmd, vrm 판
 $P tools/wires.py build/w.png hairBack bangC+bangL+bangR   # 뷰어의 와이어프레임 그대로
 $P tools/motions.py build/m.png                            # 동작마다 몇 순간씩
-$P tools/compare.py v5.0 build/c.png web                   # keep 으로 남긴 판과 전/후, 다른 화소
+$P tools/compare.py v5.1 build/c.png web                   # keep 으로 남긴 판과 전/후, 다른 화소
 $P tools/regular.py build/parts.pkl                        # 파츠별 사각형 칸 비율, 불규칙한 점 비율
 $P tools/slimcheck.py                                      # 정밀 모델과의 거리, 비집고 나온 자리
 $P tools/prev.py hairBack --slim                           # 한 파츠만 다시 만들어 보기 (1분 안팎)
@@ -39,7 +39,7 @@ $P tools/grid.py build/prev_slim.pkl hairBack build/g.png  # 칸만 빠르게 �
 $P tools/measure.py                                        # 눈동자, 입, 턱 자리를 원본과 px 로 비교
 $P tools/faces.py build/f.png 4                            # 표정 모음 (VRChat 판은 vrcsheet.py)
 $P tools/hands.py build/h.png                              # 손 모양 7가지 (VRChat 판은 vrmhands.py)
-$P tools/sway.py web v5.0                                  # 머리카락 끝이 흔들리는 폭 (mmd, vrm 도 됨)
+$P tools/sway.py web v5.1                                  # 머리카락 끝이 흔들리는 폭 (mmd, vrm 도 됨)
 ```
 
 만든 사진은 직접 열어 본 뒤 `xdg-open 파일` 로 사용자에게 띄워 준다. 사용법은 파일마다 맨 위에 적혀 있다.
@@ -48,7 +48,7 @@ $P tools/sway.py web v5.0                                  # 머리카락 끝이
 
 `make.sh` 가 이 순서로 부른다. 중간 결과는 모두 `build/`, 결과물은 `out/`.
 
-1. `src/build.py`: `parts.build()` 로 파츠 23개(메시 31개)를 만들고 → 뼈 무게(`rig.Skin.bind`) → 그늘(`bake`) → `build/parts_raw.pkl`(정밀 모델, 삼각형 약 33만) → `slim.all(P, 'web')` → `build/parts.pkl` → GLB, 페이지 데이터
+1. `src/build.py`: `parts.build()` 로 파츠 23개(메시 31개)를 만들고 → 뼈 무게(`rig.Skin.bind`) → 그늘(`bake`) → `build/parts_raw.pkl`(정밀 모델, 삼각형 약 38만) → `slim.all(P, 'web')`(격자 조각은 `lattice.py` 로 줄 단위, 몸·얼굴은 변 단위) → `build/parts.pkl` → GLB, 페이지 데이터
 2. `web/build.mjs page`: `out/model.html`(파일 하나) 와 `out/site/`(공유용 여러 파일), `src/mksite.py` 가 데이터를 작은 파일로 나눔
 3. `src/softbake.py`: 페이지의 흔들림 물리를 GLB 동작에 구움
 4. MMD: `light.py`(DETAIL=0.5) → `atlas.py`(정밀 모델에서 그림 굽기) → `pmx.py` → `motion.py`(VMD) → `sagfit.py`(물리 처짐을 재서 `data/sag.json` 보정)
@@ -68,7 +68,8 @@ $P tools/sway.py web v5.0                                  # 머리카락 끝이
 | 무늬 그림 / 재질 색 | `paint.py` 와 각 파일의 `tex_*` / `mats.py` |
 | 뼈, 무게, 흔들림 뼈, 자세 | `rig.py` |
 | 동작 / 프리셋 옮기기 | `motion.py` / `retarget.py`, `data/presets/` |
-| 면 줄이기 | `slim.py`, `cxx/slim.cpp` |
+| 격자 조각 겹치기, 줄 단위로 줄이기 (머리카락, 옷, 장신구, 꼬리) | `lattice.py`, `cxx/lattice.cpp` |
+| 면 줄이기 전체, 파츠·재질별 허용 오차, 비집고 나온 자리 밀기, 몸·얼굴 줄이기 | `slim.py`(`looseness`, `CALM`, `nudge`), `cxx/slim.cpp` |
 | 닫힌 메시, 합치기 | `solid.py`, `audit.py` |
 | 뷰어 화면, 물리, 만화풍 셰이더 | `web/app.js`, `rig.js`, `toon.js`, `model.js` |
 | 이 컴퓨터에 맞는 값(크롬, 글꼴, 컴파일) | `here.py` |
@@ -103,6 +104,17 @@ $P tools/sway.py web v5.0                                  # 머리카락 끝이
 - 캐릭터 원작 上善无形 「溟月」, 메이드 디자인 ZipZipPipe, **CC BY-NC-SA 4.0**. `src/credit.py` 의 문구가 모든 파일과 페이지 아래에 들어간다. 지우지 않는다. 비상업.
 - 새 자료를 가져올 때는 라이선스를 먼저 확인하고 `credit.py`, `pack.py` 에 적는다.
 
+## 머리카락·옷·장신구의 메시 (v5.1 부터)
+
+머리카락, 옷, 장신구, 꼬리, 지느러미 귀는 **반듯한 격자 조각을 겹쳐 담은 것**이다. 조각 하나하나가 닫힌 격자이고, 서로 불리언으로 합치지 않는다. 줄이기도 줄이나 칸을 통째로만 빼서, 남는 칸이 거의 모두 사각형이다(뾰족한 끝만 세모).
+
+- 새 조각은 `grid()`/`shell()`/`plate()`/`tube_shell()`/`strand()` 로 만들어 `lattice.stack([조각…], 이름)` 에 넣으면 된다(격자인지 알아서 알아본다). 겉-단-안감이 한 바퀴 이어진 통은 `lattice.loop()`. **`solid.fuse` 나 `solid.Group` 으로 합치지 않는다** (이음매가 쪼개져 와이어프레임이 지저분해짐).
+- 조각에 붙이는 줄이기 설정은 `m.how = dict(…)`: `loose` 허용 오차 배율, `cols={'web': [...]}`/`lines=…` 남길 칸·줄을 직접 정함, `wave=물결 수`(물결마다 같은 칸), `sym=True` 좌우 대칭, `share=(묶음, 줄)` 같은 줄·칸을 쓰는 조각들. 뜻은 `lattice.lat` 의 설명에 있다.
+- **속에 묻히는 면은 넉넉히 띄운다.** 웹 판은 겉면에서 1.3px, VRChat 판은 3px 까지 벗어날 수 있다. 안감은 겉에서 4px 이상, 다른 옷 속에 들어가는 끝은 1.5px 이상.
+- 줄인 뒤 비집고 나온 자리는 `slim.nudge` 가 점을 조금 밀어 없앤다(웹 1.2px, MMD 1.8px, VRChat 3px 까지). 면을 늘리지 않는다.
+- 살갗은 겨드랑이 속감(`outfit.gusset`)이 가린다. 어깨, 소매, 진동둘레를 고치면 `./make.sh check leak` 을 본다.
+- 몸(살갗과 속옷)과 얼굴만 예전 방식(`slim.slim`, 변을 하나씩 접기)으로 줄인다.
+
 ## 고칠 때 순서
 
 1. `./make.sh keep 이전` 으로 지금 판을 남긴다.
@@ -114,26 +126,27 @@ $P tools/sway.py web v5.0                                  # 머리카락 끝이
 
 모양을 바꿨는데 `slim.py` 가 `닫힘이 깨짐` 이나 `닫히지 않은 메시` 로 멈추면 원인은 거의 새 파츠의 메시다. `python checks/closed.py build/parts_raw.pkl` 로 먼저 확인한다.
 
-## v5.0 기준 값
+## v5.1 기준 값
 
 | | 웹 | MMD | VRChat |
 |---|---|---|---|
-| 삼각형 | 151,038 | 89,912 | 61,824 (7만 미만 유지) |
-| 정밀 모델과의 거리 평균 / 99% | .057 / .49px | .165 / 1.00px | .366 / 2.02px |
-| 기본 자세에서 비집고 나온 표본 | 1 | 2 | 7 |
+| 삼각형 | 104,094 | 64,624 | 48,418 (7만 미만 유지) |
+| 정밀 모델과의 거리 평균 / 99% | .135 / .80px | .262 / 1.34px | .370 / 1.90px |
+| 기본 자세에서 비집고 나온 표본 | 3 | 13 | 10 |
 
-거리와 비집고 나온 표본은 `tools/slimcheck.py` 로 잰 값. 삼면도 겹침(IoU) 앞 .922, 옆 .905, 뒤 .858. 나머지는 `checks/baseline/`.
+거리와 비집고 나온 표본은 `tools/slimcheck.py` 로 잰 값. 삼면도 겹침(IoU) 앞 .922, 옆 .901, 뒤 .859. 나머지는 `checks/baseline/`.
 
-**다른 컴퓨터에서는 삼각형 수가 조금 다르게 나온다.** CPU 마다 소수점 끝자리가 달라서다(다른 CPU 를 흉내 내 보니 웹 151,180, MMD 90,140, VRChat 62,190. 모두 닫혀 있고, 웹 쪽 검사는 '같음' 또는 '비슷함'). 잘못된 것이 아니니 고치려 하지 말고, 처음 만든 뒤 `./make.sh check` 에 '실패'가 없는지만 본다. '비슷함'은 숫자가 3% 안에서 다른 것.
+**다른 컴퓨터에서는 삼각형 수가 조금 다르게 나온다.** CPU 마다 소수점 끝자리가 달라서다. 잘못된 것이 아니니 고치려 하지 말고, 처음 만든 뒤 `./make.sh check` 에 '실패'가 없는지만 본다. '비슷함'은 숫자가 3% 안에서 다른 것.
 
 ## 알려진 한계
 
 - **실제 Unity, VRChat, MMD 프로그램에서는 열어 보지 못했다.** three.js 의 MMD 로더, three-vrm, glTF 검사기, Blender 다시 불러오기로만 확인했다.
-- 빠른 동작에서 꼬리가 치마를 스치는 장면이 남아 있다: 웹 3(달리기), MMD 13(달리기 6, 백덤블링 6, 돌기 1), VRM 0. 백덤블링에서는 리본도 옷에 파고든다.
-- v5.0 에서 MMD 허리 리본이 옷에 파고드는 장면이 조금 늘었다: 꼬리 16 → 34/496, 고리 17 → 26/496.
-- 두 팔을 앞으로 140도까지 들면 겨드랑이로 속옷이 조금(66px²) 보인다.
-- 움직일 때 구레나룻이 가슴 쪽 옷을 스치는 장면이 있다(`hair_web`, `hair_mmd` 의 옆머리).
+- 빠른 동작에서 꼬리가 치마를 스치는 장면이 남아 있다: 웹 3, MMD 13, VRChat 0. 백덤블링에서는 리본도 옷에 파고든다.
+- 움직일 때 허리 리본이 옷을 스치는 장면: 웹 꼬리 80/1217·고리 46/1217, MMD 꼬리 24/496·고리 8/496, VRChat 꼬리 49/360·고리 36/360 장면 (백덤블링과 깊은 인사를 빼면 1~3px).
+- 두 팔을 앞으로 140도까지 들면 겨드랑이로 속옷이 조금(웹 13.4px²) 보인다.
+- 움직일 때 구레나룻이 가슴 쪽 옷을 스치는 장면이 있다(`hair_web`, `hair_mmd`, `hair_vrm` 의 옆머리).
+- v5.0 보다 나빠진 것: 정밀 모델과의 거리(웹 평균 .057 → .135px, MMD .165 → .262px)라 아주 가까이서 보면 둥근 윤곽이 조금 더 각짐. VRChat 판의 허리 리본이 옷을 스치는 장면(꼬리 23 → 49, 고리 25 → 36/360).
 
 ## 게시
 
-공개 페이지: <https://claude.ai/artifact/2CqEmhtSxe12FAgJVEEMRU> (v5.0). `out/site/` 폴더 전체가 게시본이다. 이 저장소를 고쳐도 페이지는 바뀌지 않는다. 다시 게시하기 전에 `./make.sh check site page` 를 통과시키고, **사용자가 하라고 했을 때만** 게시한다.
+공개 페이지: <https://claude.ai/artifact/2CqEmhtSxe12FAgJVEEMRU> (v5.1). `out/site/` 폴더 전체가 게시본이다. 이 저장소를 고쳐도 페이지는 바뀌지 않는다. 다시 게시하기 전에 `./make.sh check site page` 를 통과시키고, **사용자가 하라고 했을 때만** 게시한다.

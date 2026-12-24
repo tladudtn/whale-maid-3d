@@ -1,8 +1,10 @@
 """장신구: 메이드 머리띠, 리본(공용 나비 리본), 브로치, 지느러미 귀"""
+import re
+
 import numpy as np
 
 import hair
-import solid
+import lattice
 from geo import *
 from paint import Canvas
 from geo import rgb
@@ -13,6 +15,16 @@ def frame(n, up=(0, 1, 0)):
     n = unit(np.asarray(n, float))
     r = unit(np.cross(up, n))
     return r, np.cross(n, r), n
+
+
+def every(n, **k):
+    """n 칸 고리에서 판마다 고르게 남길 칸. every(24, web=12, mmd=8, vrc=6)"""
+    return {a: tuple(range(0, n + 1, n // b)) for a, b in k.items()}
+
+
+def bead(c, r, fr, n=24, m=9, cols=None, **kw):
+    """단추·보석처럼 바깥을 보는 둥근 알. r: (가로, 세로, 두께). 꼭짓점이 바깥을 보게 놓아 정면 윤곽이 고른 다각형이 됨"""
+    x, u, z = fr; q = ellipsoid(c, np.array([r[1], r[2], r[0]]), n, m, rot=np.stack([u, z, x], 1), **kw); q = orient(q); q.how = dict(cols=cols or every(n, web=12, mmd=12, vrc=8)); return q
 
 
 def place(P, c, fr):
@@ -65,7 +77,7 @@ def bow(c, fr, w, h, hk, depth, cell, name, mat='ribbon', droop=0.0, knot=None, 
         side_ = Mesh(m.v, m.q)
         if (normals(side_)[(nv // 2) * nu + nu // 2] * fr[2]).sum() < 0:
             m.q = m.q[:, ::-1]
-        out.append(m)
+        m.how = dict(share=(re.sub('_[LR]$', '', name) + '_loop', -1)); out.append(m)
     # 매듭
     kw, kh, kd = knot or (w * .16, hk * 1.25, depth * .75)
     a = np.linspace(-np.pi / 2, np.pi / 2, 9)
@@ -109,8 +121,7 @@ def tail_strip(path, w0, w1, fr, notch, cell, name, mat, wave=0.0, skew=0.0, n=2
     m = grid(P_, uv=uv, mat=mat, name=name)
     if (normals(m).mean(0) * N.mean(0)).sum() < 0:
         m.flip()
-    m = solidify(m, th, .5)
-    return m
+    m = solidify(m, th, .5); m.how = dict(share=(re.sub('(_[LR])?(_tail.*)?$', '', name) + '_tail', -1)); return m
 
 
 # ---------------------------------------------------------------- 메이드 머리띠
@@ -146,7 +157,7 @@ def headdress():
     if (normals(m)[len(m.v) // 2] * N[n // 2]).sum() < 0:
         m.flip()
     m = solidify(m, .035)
-    m.uv = np.stack([np.full(len(m.v), .32), np.full(len(m.v), .85)], 1)
+    m.uv = np.stack([np.full(len(m.v), .32), np.full(len(m.v), .85)], 1); m.how = dict(sym=True, loose=.3)      # 파란 머리와 맞닿는 흰 테두리라 각이 잘 보임
     out.append(m)
     # 주름 장식: 위로 갈수록 넓어지는 둥근 주름 9개, 사이는 뒤로 접혀 들어감
     M = 9
@@ -175,7 +186,7 @@ def headdress():
     m = grid(G, uv=uv, mat='frill', name='ruffle')
     if (normals(m)[len(m.v) // 2 + 3] * -side[nu // 2]).sum() < 0:
         m.flip()
-    m = solidify(m, .024)
+    m = solidify(m, .024); m.how = dict(wave=M, loose=dict(mmd=.6, vrc=.8))      # 물결 사이의 골이 좁아, 성기면 앞뒤 겹이 서로 뚫음
     out.append(m)
     return out
 
@@ -270,14 +281,14 @@ def hair_ribbons():
 
 
 def headband():
-    """머리띠 + 양끝 리본을 한 덩어리로"""
+    """머리띠 + 양끝 리본을 한 메시로 (조각마다 닫힌 격자를 겹쳐 담음)"""
     joint = []
     for s in (1, -1):                                        # 띠 끝과 리본 매듭 사이 (리본 뒤에 가려짐)
         m = ellipsoid(H(CX + 117 * s, 204.5, 871), np.array([.115, .078, .078]), *((14, 9) if DETAIL >= .45 else (9, 6)), mat='ribbon', name='joint')
         m.uv = np.tile([[.44, .25]], (len(m.v), 1))
         joint.append(orient(m))
     ms = headdress() + hair_ribbons() + joint
-    return [solid.fuse(ms, 'headband', keep=1e-7)]
+    return [lattice.stack(ms, 'headband')]
 
 
 # ---------------------------------------------------------------- 지느러미 귀
@@ -314,13 +325,7 @@ def fins():
         yy = np.concatenate([y, y[-2:0:-1]], 0)
         uv = np.stack([np.broadcast_to(u, V.shape), (yy - 215) / 75], -1)
         m = grid(np.concatenate([ring, ring[:1]], 0), uv=np.concatenate([uv, uv[:1]], 0), mat='fin', name='fin' + ('_L' if s > 0 else '_R'))
-        orient(m)
-        rows = len(m.v) // nu                                # 뿌리 쪽 단면 막기
-        ids = np.arange(rows - 1) * nu
-        k = len(m.v)
-        m.v = np.vstack([m.v, m.v[ids].mean(0)[None]]); m.uv = np.vstack([m.uv, [[.0, .2]]])
-        m.t = np.concatenate([m.t, capdir(m, np.stack([ids, np.roll(ids, -1), np.full(len(ids), k)], 1), np.array([-s, 0, .8]))])
-        out.append(orient(solid.close(m)))
+        m.how = dict(loose=dict(mmd=.7, vrc=.7)); out.append(lattice.stack([m], m.name))      # 뿌리가 구레나룻 바로 밑에서 나옴
     return out
 
 

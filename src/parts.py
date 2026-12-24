@@ -29,7 +29,7 @@ def build():
     d = lambda id, file, label, cat, meshes, pivot=(0, 0, 0), head=False: dict(id=id, file=file, label=label, cat=cat, meshes=meshes, pivot=pivot, head=head)
     H_ = dict(pivot=NECK, head=True); F = hair.front_pieces()
     return [
-        d('base', 'body', '몸·속바지', '몸', [_cached('worn', lambda: drawers.wear(_cached('body', body.body, 'body.py', 'geo.py')), 'body.py', 'geo.py', 'drawers.py', 'solid.py', 'acc.py')]), d('tail', 'tail', '꼬리', '몸', body.tail(), pivot=body.TAIL_ROOT), d('ears', 'fin_ears', '지느러미 귀', '몸', acc.fins(), **H_),
+        d('base', 'body', '몸·속바지', '몸', [_cached('worn', lambda: drawers.wear(_cached('body', body.body, 'body.py', 'geo.py')), 'body.py', 'geo.py', 'drawers.py', 'solid.py', 'acc.py', 'lattice.py')]), d('tail', 'tail', '꼬리', '몸', body.tail(), pivot=body.TAIL_ROOT), d('ears', 'fin_ears', '지느러미 귀', '몸', acc.fins(), **H_),
         d('face', 'face', '얼굴·목', '얼굴', P['head'], **H_), d('eyeWhite', 'eye_white', '흰자', '얼굴', P['eye_white'], **H_), d('iris', 'eye_iris', '눈동자', '얼굴', P['iris'], **H_),
         d('lashes', 'eyelashes', '속눈썹', '얼굴', P['lash'], **H_), d('brows', 'eyebrows', '눈썹', '얼굴', P['brow'], **H_), d('mouth', 'mouth', '입', '얼굴', P['mouth'], **H_),
         d('bangC', 'hair_bangs_C', '앞머리 가운데', '머리카락', F['bangC'], **H_), d('bangL', 'hair_bangs_L', '앞머리 L', '머리카락', F['bangL'], **H_), d('bangR', 'hair_bangs_R', '앞머리 R', '머리카락', F['bangR'], **H_),

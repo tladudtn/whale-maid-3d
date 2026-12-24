@@ -63,7 +63,7 @@ case "${1:-all}" in
   vrc) vrc ;;
   pack) pack ;;
   check) shift; exec python checks/run.py "$@" ;;
-  keep) keep "${2:?이름을 적어 주세요. 예: ./make.sh keep v5.0}"; exit 0 ;;
+  keep) keep "${2:?이름을 적어 주세요. 예: ./make.sh keep v5.1}"; exit 0 ;;
   view) exec xdg-open out/model.html ;;
   *) usage; exit 1 ;;
 esac

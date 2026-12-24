@@ -9,11 +9,11 @@ from scipy.interpolate import PchipInterpolator
 
 import acc
 import body
+import lattice
 from acc import RIB, bow, frame
 from body import S, SX, dense, limb, ring
 from geo import *
 from paint import Canvas
-from solid import Group, fuse
 
 NAVY, NAVY_D, GOLD, WHITE = rgb('#2f3664'), rgb('#232950'), rgb('#cf9f74'), rgb('#fbf9fd')
 LINING, LINING_W = rgb('#2d3462'), rgb('#dfdaea')
@@ -103,19 +103,19 @@ def finite_n(pos, a, t, ea=.02, et=.01):
     return unit(np.cross(pos(a, t + et) - pos(a, t - et), pos(a + ea, t) - pos(a - ea, t)))
 
 
-def dress_rows(off, ytop, tend, nu, inner=False):
-    """목둘레 -> 허리 -> 치마 끝까지 한 장으로 이어진 겉면"""
-    a = np.linspace(-np.pi, np.pi, nu)[None]
-    y = np.concatenate([np.linspace(NECK, 376, res(9, 5)), np.linspace(382, 490, res(15, 6))])[:, None]
-    t = np.linspace(0, 1, res(22, 10))[:, None]
-    P = [top_pos(a, y, off), skirt_pos(a, t, off)]
-    V = [(y - NECK) / (WAIST - NECK) * TEX_TOP, TEX_TOP + (1 - TEX_TOP) * t]
-    if inner:                                                # 위아래로 뚫고 나가도록 연장
-        P = [top_pos(a, np.array([[NECK]]), off) + [0, 12 * S, 0]] + P + [skirt_pos(a, np.array([[tend]]), off)]
-        V = [np.zeros((1, 1))] + V + [np.ones((1, 1))]
-    P, V = np.concatenate(P), np.concatenate(V)
-    P[:, -1] = P[:, 0]
-    return P, np.stack([np.broadcast_to(a / (2 * np.pi) + .5, P.shape[:2]), np.broadcast_to(V, P.shape[:2])], -1)
+def neckline(a, off=0.0):
+    """앞목이 V 로 파인 높이 (각도마다). 깃 앞이 열려 목이 보이는 자리"""
+    y = np.full(np.shape(a), NECK)
+    for _ in range(30): x = np.abs(top_pos(a, y, off)[..., 0]) / SX * (np.cos(a) > 0) + 99 * (np.cos(a) <= 0); y = .5 * y + .5 * np.maximum(np.interp(x, [1.0, 9.5, 17.5], [354.0, 347.5, 340.0]), NECK)
+    return y
+
+
+def dress_rows(off, nu, deep=0.0):
+    """목둘레 -> 허리 -> 치마 끝까지 한 장으로 이어진 겉면. off: 바깥쪽 px (안감은 음수), deep: 치마 안감을 허리와 끝단 사이에서 더 안으로 넣는 px"""
+    a = np.linspace(-np.pi, np.pi, nu)[None]; top = neckline(a, off)
+    y = np.concatenate([np.linspace(NECK, 376, 9), np.linspace(382, 490, 15)])[:, None]; y = np.where(y < 376, 376 - (376 - y) * (376 - top) / (376 - NECK), y); t = np.linspace(0, 1, 22)[:, None]
+    P = np.concatenate([top_pos(a, y, off), skirt_pos(a, t, off - deep * smooth(.02, .14, t) * smooth(1, .93, t))]); V = np.concatenate([(y - NECK) / (WAIST - NECK) * TEX_TOP, np.broadcast_to(TEX_TOP + (1 - TEX_TOP) * t, (22, nu))]); P[:, -1] = P[:, 0]
+    return P, np.stack([np.broadcast_to(a / (2 * np.pi) + .5, V.shape), V], -1)
 
 
 TEX_TOP = 70 / 279                                           # 원피스 텍스처에서 몸판이 차지하는 비율
@@ -136,18 +136,34 @@ def frill_uv(ph, w, shape):
 SLV = prof([(-.135, 9), (-.12, 19), (-.08, 28), (-.03, 32.5), (.04, 35.5), (.13, 38.4), (.20, 41.4), (.26, 41.2), (.31, 36.5), (.343, 29.6), (.365, 26.4), (.387, 27.2), (.43, 30.6), (.52, 34.8), (.64, 38.0), (.75, 38.8), (.82, 35.2), (.865, 28.2), (.885, 24.8)])
 
 
-def sleeve(s, off=0.0, cavity=False):
-    """두 번 부푼 소매. 부푼 곳은 모이는 자리 바로 위가 가장 큼"""
-    t = np.concatenate([[-.134, -.12, -.10, -.075, -.045, -.012] if DETAIL >= 1 else [-.134, -.11, -.07, -.02], np.linspace(.02, .33, res(13, 7)), [.348, .365, .382], np.linspace(.41, .885, res(17, 8))])
-    r = SLV(t) - off
-    if cavity:
-        t = np.concatenate([t, [.90, .95, 1.03]]); r = np.concatenate([r, [23.0, 23.6, 23.8]])
-    g = np.exp(-((t - .365) / .05) ** 2) + np.exp(-((t - .885) / .055) ** 2)
-    tt = np.arange(len(t)) / (len(t) - 1)
-    amp = None if cavity else (lambda a, q: 1 + .036 * np.cos(a * 10) * np.interp(q, tt, g))
-    m = limb(t, np.maximum(r, 1.5), s, res(40, 20), 'sleeve', 'sleeve', amp=amp)
-    m.uv = np.stack([m.uv[:, 0], np.repeat((t + .14) / 1.025 * .60, res(40, 20) + 1)], 1)
-    return m
+def sleeve(s):
+    """두 번 부푼 소매. 부푼 곳은 모이는 자리 바로 위가 가장 큼. 위쪽 끝은 몸판 속에, 아래쪽 끝은 소맷단 속에 들어가 있음"""
+    t = np.concatenate([[-.134, -.12, -.10, -.075, -.045, -.012], np.linspace(.02, .33, 13), [.348, .365, .382], np.linspace(.41, .885, 17)]); nu = 40; tt = np.arange(len(t)) / (len(t) - 1)
+    g = np.exp(-((t - .365) / .05) ** 2) + np.exp(-((t - .885) / .055) ** 2); amp = lambda a, q: 1 + .036 * np.cos(a * 10) * np.interp(q, tt, g)
+    Po, Pi = (apart(limb(t, np.maximum(SLV(t) - o, 1.5), s, nu, 'sleeve', 'sleeve', amp=k)).v.reshape(len(t), nu + 1, 3) for o, k in ((0, amp), (WALL + 1.6 + .8 * smooth(28, 34, SLV(t)) + 4.0 * smooth(.05, -.03, t), None))); v = ((t + .14) / 1.025 * .60)[:, None]; u = np.linspace(0, 1, nu + 1)[None]
+    uv = np.stack(np.broadcast_arrays(u, np.concatenate([v[:1], v, v[-1:]])), -1)
+    return lattice.loop([dict(P=np.concatenate([Pi[:1], Po, Pi[-1:]]), uv=uv, mat='sleeve', lip=(1, 1)), dict(P=Pi[::-1], mat='lining', col=LINING, loose=(1, 3))], 'sleeve', share=('sleeve', -1))
+
+
+def cuff(s):
+    t = np.array([.874, .878, .884, .91, .94, .97, .994, 1.0, 1.002]); r = np.array([23.0, 25.8, 26.5, 26.7, 26.8, 26.9, 26.9, 26.3, 23.4]); nu = 40
+    P = apart(limb(t, r, s, nu, 'sleeve', 'cuff')).v.reshape(9, nu + 1, 3); uv = np.stack(np.broadcast_arrays(np.linspace(0, 1, nu + 1)[None], np.interp(t, [.878, 1.0], [.66, .99])[:, None]), -1)
+    Q = apart(limb(np.array([1.002, .97, .935, .90, .874]), np.array([23.4, 22.6, 22.4, 22.4, 23.0]), s, nu, 'sleeve', 'cuff')).v.reshape(5, nu + 1, 3); Q[0], Q[-1] = P[-1], P[0]      # 안감도 팔의 굽이를 따라감 (곧게 이으면 안쪽에서 겉을 뚫음)
+    return lattice.loop([dict(P=P, uv=uv, mat='sleeve'), dict(P=Q, mat='lining', col=LINING)], 'cuff', share=('cuff', -1))
+
+
+def gusset(s):
+    """겨드랑이 속감: 몸의 진동둘레와 위팔을 2px 밖에서 감싸 몸판과 소매 속을 잇는 통. 팔을 크게 들어 소매 뿌리가 몸판에서 빠져나와도 속옷이 드러나지 않음. 평소에는 몸판과 소매 속에 묻혀 보이지 않음"""
+    y0, d0, rv, rf, rb, _ = body.ARM_O; t1 = .29; q, T1, O1, _ = (v[0] for v in body.arm_frame(t1, s)); nu, n = 24, 13; u = np.linspace(0, 1, n)[:, None]; a = np.linspace(-np.pi, np.pi, nu + 1); r1 = rig_r(t1) + 4.5
+    C = curve(np.array([W(46 * s, y0, d0), W(63 * s, y0 + 5, d0 + 1), q]), n); T = unit(np.array([s, 0, 0.0]) * (1 - smooth(0, 1, u)) + T1 * smooth(0, 1, u)); F = unit(np.array([0, 0, 1.0]) - T * T[:, 2:3]); O = np.cross(T, F); O *= np.sign((O * O1).sum(1, keepdims=True)); k = smooth(0, 1, u)
+    sn, cs = np.sin(a)[None], np.cos(a)[None]; more = 4.0 * np.sin(np.pi * u) * (1 + .6 * np.maximum(-cs, 0))      # 어깨와 팔이 만나는 도톰한 곳, 특히 겨드랑이 쪽은 더 넉넉히
+    P = O[:, None] * (cs * (lerp(rv + 2.0, r1, k) + more))[..., None] * SX + F[:, None] * (sn * (np.where(sn > 0, lerp(rf + 2.0, r1, k), lerp(rb + 2.0, r1, k)) + more))[..., None] * SX
+    f = np.linspace(.3, 1, 90); q = C[:, None, None] + P[:, :, None] * f[:, None]; out = body.body_sdf(q.reshape(-1, 3)).reshape(q.shape[:3]) > 4.0 * SX; f = np.where(out.any(2), f[out.argmax(2)], 1.0)      # 살갗에서 4px 밖까지 줄여 붙임 (몸통 속을 지나는 곳은 그대로)
+    f = f[:, :-1]; g = f; [g := (2 * g + np.roll(g, 1, 1) + np.roll(g, -1, 1)) / 4 for _ in range(2)]; f = np.maximum(f, g); f = np.concatenate([f, f[:, :1]], 1); P = C[:, None] + P * f[..., None]; P[:, -1] = P[:, 0]
+    m = grid(P, mat='sleeve', name='gusset'); m.uv = np.tile([[.5, .04]], (len(m.v), 1)); m = orient(m); m.how = dict(share=('gusset', -1), cols=acc.every(24, web=12, mmd=12, vrc=8), lines=acc.every(12, web=12, mmd=12, vrc=12)); return m
+
+
+def rig_r(t): return np.interp(t, [0, .3, .5, .72, 1.03], [19.6, 18.2, 17.5, 16.4, 14.4])      # 팔 굵기 (rig.ARM_R 과 같은 값)
 
 
 def body_r(x, y, d):
@@ -180,19 +196,11 @@ def apart(m):
     return m
 
 
-def cuff(s):
-    t = np.array([.874, .878, .884, .91, .94, .97, .994, 1.0, 1.002])
-    r = np.array([23.0, 25.8, 26.5, 26.7, 26.8, 26.9, 26.9, 26.3, 23.4])
-    m = limb(t, r, s, res(40, 20), 'sleeve', 'cuff')
-    m.uv = np.stack([m.uv[:, 0], np.repeat(np.interp(t, [.878, 1.0], [.66, .99]), res(40, 20) + 1)], 1)
-    return m
-
-
 def cuff_frill(s):
     nw = 9
     nr = res(7, 3)
     t = np.linspace(.990, 1.078, nr)
-    a = np.linspace(-np.pi, np.pi, nw * res(10, 4) + 1)
+    a = np.linspace(-np.pi, np.pi, nw * 12 + 1)
     e = np.abs(((a / np.pi + 1) / 2 * nw) % 1 - .5) * 2
     q = (t - t[0]) / (t[-1] - t[0])
 
@@ -204,7 +212,7 @@ def cuff_frill(s):
         G[:, -1] = G[:, 0]
         return G
     uv = np.stack([np.broadcast_to(np.abs((a / np.pi + 1) / 2 * nw % 2 - 1), (nr, len(a))), np.broadcast_to((.04 + q * .94)[:, None], (nr, len(a)))], -1)
-    return tube_shell(at(.65), at(-.65), uv, mat='frill', name='cuff_frill', line=rowline(q[:, None], len(a), .10))
+    m = tube_shell(at(.8), at(-.8), uv, mat='frill', name='cuff_frill', line=rowline(q[:, None], len(a), .10)); m.how = dict(wave=nw, share=('cuff_frill', -1)); return m
 
 
 def tube_shell(Po, Pi, uv, line=None, **kw):
@@ -217,7 +225,7 @@ def tube_shell(Po, Pi, uv, line=None, **kw):
     m = Mesh(np.concatenate([m.v, Pi.reshape(-1, 3)]), np.concatenate([m.q, m.q[:, BACK] + k, rim(I[0, :-1], I[0, 1:]), rim(I[-1, 1:], I[-1, :-1])]), uv=np.concatenate([m.uv, m.uv]), mat=m.mat, name=m.name)
     if line is not None:
         m.line = np.concatenate([np.ravel(line), np.ravel(line)])
-    return orient(m)
+    m.grid = (2, nv, nu); return orient(m)
 
 
 def collar():
@@ -253,15 +261,7 @@ def collar():
     P = W(x * f, y, g[..., 3] + d * f)
     m = plate(P, .019, mat='plain', name='collar')
     k = (w[..., 0] * smooth(.42, .20, u)[None]).ravel()
-    m.col = np.tile(lerp(rgb('#cfcadd')[None], rgb('#f1eff7')[None], k[:, None] ** 2.6), (2, 1))
-    return [st, m]
-
-
-def vneck():
-    """깃 앞이 열려 목이 보이는 자리"""
-    q = np.array([(-22, 326), (22, 326), (17.5, 340), (9.5, 347.5), (1.0, 354.0), (-1.0, 354.0), (-9.5, 347.5), (-17.5, 340)], float)
-    P = np.stack([W(q[:, 0], q[:, 1], np.full(len(q), d)) for d in (780.0, 846.0)])
-    return paint_(orient_closed(grid(seam(P), mat='plain', name='vneck')), rgb('#c6c2d8'))
+    m.col = np.tile(lerp(rgb('#cfcadd')[None], rgb('#f1eff7')[None], k[:, None] ** 2.6), (2, 1)); st.how = m.how = dict(sym=True); return [st, m]
 
 
 def orient_closed(m):
@@ -272,12 +272,12 @@ def orient_closed(m):
 def petticoat():
     """치마 끝에서 이어지는 흰 프릴 (끊긴 곳 없이 한 바퀴)"""
     nw = 28                                                  # 짝수여야 무늬가 이어짐
-    nu = nw * (9 if DETAIL >= 1 else 4) + 1
+    nu = nw * 12 + 1
     q, ph, e, wave = ruffle(nu, nw, .55)
     a = (q * 2 - 1) * np.pi
     nr = res(7, 3)
     w = np.linspace(0, 1, nr)[:, None]
-    root = skirt_pos(np.broadcast_to(a, (3, nu)), np.broadcast_to(np.array([[.966], [.984], [.999]]), (3, nu)), off=-WALL / 2)
+    root = skirt_pos(np.broadcast_to(a, (3, nu)), np.broadcast_to(np.array([[.966], [.984], [.999]]), (3, nu)), off=-WALL)       # 겉감과 안감의 가운데
     fl = .34 + .34 * smooth(Rad(25), Rad(85), np.abs(a))
     dirn = unit(np.stack([np.sin(a) * fl, np.full_like(a, -1.0), np.cos(a) * fl], -1))
     nout = np.stack([np.sin(a), 0 * a, np.cos(a)], -1)
@@ -290,42 +290,17 @@ def petticoat():
     Po, Pi = P + n * th, P - n * th
     if ((Po - Pi)[-1] * nout).sum() < 0:                     # 바깥 면이 먼저
         Po, Pi = Pi, Po
-    return tube_shell(Po, Pi, frill_uv(ph, ww, P.shape[:2]), mat='frill', name='petticoat', line=np.broadcast_to(smooth(.10, .22, ww), P.shape[:2]))
-
-
-def armhole(s, r, mat, drop=0.0):
-    """몸판과 소매를 잇는 팔 통로. drop: 겨드랑이 아래로 내린 둘째 통로 (속옷 겨드랑이가 틈으로 비치지 않게)"""
-    m = orient(tube([W(48 * s, 386 + drop, 857), W(64 * s, 396 + drop, 859), W(82 * s, 412 + drop, 862)], r * SX, 8, res(26, 16), mat=mat, name='armhole'))
-    m.uv = np.tile([[.5, .04]], (len(m.v), 1))
-    return m
-
-
-def tuck_lining(m, amt=10.0):
-    """어깨 둘레의 안감을 몸 쪽으로 더 넣음. 겉감 바로 밑(1.5~4.5 px)에 두면 팔을 많이 내릴 때 겉감 위로 올라와, 외곽선을 그리는 프로그램(VRChat)에서 검은 얼룩으로 보임. 옷 속이라 밖에서는 안 보이는 자리"""
-    t = m.tri(); lin = np.zeros(len(m.v), bool); lin[t[np.array(m.mats)[m.tm] == 'lining']] = True
-    _, inv = np.unique(np.round(m.v * 20000).astype(np.int64), axis=0, return_inverse=True); inv = inv.reshape(-1); edge = np.zeros(inv.max() + 1, bool); edge[inv[~lin]] = True      # 다른 천과 만나는 점은 그대로
-    x, y = np.abs(m.v[:, 0]) / SX, 945 - m.v[:, 1] / SX; w = smooth(36, 45, x) * smooth(112, 98, x) * smooth(352, 360, y) * smooth(450, 426, y) * lin * ~edge[inv]
-    fn = np.cross(m.v[t[:, 1]] - m.v[t[:, 0]], m.v[t[:, 2]] - m.v[t[:, 0]]); n = np.zeros((len(edge), 3)); [np.add.at(n, inv[t[:, k]], fn) for k in range(3)]
-    m.v = m.v + unit(n)[inv] * (w * amt * SX)[:, None]; m.nrm = None; return m
+    m = tube_shell(Po, Pi, frill_uv(ph, ww, P.shape[:2]), mat='frill', name='petticoat', line=np.broadcast_to(smooth(.10, .22, ww), P.shape[:2])); m.how = dict(wave=nw); return m
 
 
 def dress():
-    g = Group()
-    P, uv = dress_rows(0, NECK, 1, res(145, 73) | 1)
-    g.add(grid(P, uv=uv, mat='dress', name='dress'))
-    for s in (1, -1):
-        g.add([apart(sleeve(s)), apart(cuff(s))])
-        g.add(armhole(s, 23.5 + WALL, 'sleeve'), armhole(s, 22.5 + WALL, 'sleeve', 15.0))      # 겨드랑이 통로의 벽 (팔을 들어도 틈이 없게)
-    P, uv = dress_rows(-WALL, NECK, 1.12, res(97, 41) | 1, True)
-    g.cut(paint_(grid(P, mat='lining', name='cavity'), LINING))
-    for s in (1, -1):
-        m = apart(sleeve(s, WALL, True)); m.mat = 'lining'
-        g.cut(paint_(m, LINING))
-    for s in (1, -1):                                        # 진동(겨드랑이 둘레)
-        g.cut(paint_(armhole(s, 23.5, 'lining'), LINING), paint_(armhole(s, 22.5, 'lining', 15.0), LINING))
-    g.cut(vneck())
-    g.add(collar() + [apart(cuff_frill(1)), apart(cuff_frill(-1)), petticoat()])
-    return [tuck_lining(g.mesh('dress', keep=1e-6))]
+    """원피스: 겉과 안감이 이어진 통 하나에 소매, 소맷단, 깃, 속치마 프릴을 얹음. 조각마다 닫힌 격자이고 서로 합치지 않아 칸이 반듯함"""
+    nu = 145; Po, uv = dress_rows(0, nu); Pi, _ = dress_rows(-WALL, nu, 2.2)      # 안감은 겉감과 넉넉히 띄워, 줄 수가 달라도 겉으로 비집고 나오지 않게
+    # 어깨 둘레: 소매 속에 들어가는 몸판과 그 안감은 몸 쪽으로 더 넣음. 팔을 많이 내리거나 들 때 소매 밖으로 올라오지 않게
+    n = normals(grid(Po)).reshape(Po.shape); n *= np.sign((n * (Po - Po.mean(1, keepdims=True))).sum()); x, y, d = np.abs(Po[..., 0]) / SX, SOLE - Po[..., 1] / SX, NECK_D - Po[..., 2] / SX
+    w = smooth(36, 45, x) * smooth(112, 98, x) * smooth(352, 360, y) * smooth(450, 426, y); Pi = Pi - n * (w * 10 * SX)[..., None]
+    P = np.concatenate([Pi[:1], Po, Pi[-1:]]); body_ = lattice.loop([dict(P=P, uv=np.concatenate([uv[:1], uv, uv[-1:]]), mat='dress', lip=(1, 1)), dict(P=Pi[::-1], mat='lining', col=LINING, loose=(1, 3))], 'dress', sym=True)
+    return [lattice.stack([body_] + [f(s) for f in (sleeve, cuff, gusset) for s in (1, -1)] + collar() + [apart(cuff_frill(1)), apart(cuff_frill(-1)), petticoat()], 'dress')]
 
 
 # ---------------------------------------------------------------- 앞치마
@@ -364,11 +339,11 @@ def bib():
     a[:, 0], a[:, -1] = -af[:, 0], af[:, 0]
     y0 = y
     y = y + 4.0 * smooth(Rad(26), Rad(4), np.abs(a)) * smooth(364, 351, y)                       # 앞 가운데는 V 아래에서 시작
-    base = 3.3 - 1.7 * smooth(436, 453, y)
-    bulge = base + hh[None] * .85 * smooth(350, 362, y) * (1 - .8 * smooth(440, 454, y))
+    base = 3.3 - 1.7 * smooth(436, 453, y) - 1.5 * smooth(371, 362, y)      # 깃 밑으로 들어가는 위쪽은 얇게 (줄인 뒤에도 깃 위로 올라오지 않게)
+    bulge = base + hh[None] * .85 * smooth(360, 370, y) * (1 - .8 * smooth(440, 454, y))
     Po, Pi = top_n(a, y, bulge), top_n(a, y, np.full(a.shape, .7))
     uv = np.stack([np.broadcast_to(np.concatenate([[-66], x, [66]]) / 140 + .5, a.shape), np.broadcast_to((y0 - 343) / 122, a.shape)], -1)
-    return shell(Po, Pi, uv=uv, mat='bib', name='bib')
+    m = shell(Po, Pi, uv=uv, mat='bib', name='bib'); m.how = dict(sym=True); return m
 
 
 def strap(s):
@@ -382,13 +357,12 @@ def strap(s):
     P = lambda o: top_n(a * s, y, np.broadcast_to(o, a.shape))
     cam = np.sin(np.pi * np.clip(u, 0, 1)) * .5
     m = shell(P(2.9 + cam - .9 * smooth(.88, .97, q)), P(.6), mat='plain', name='strap')
-    m.col = np.tile(lerp(rgb('#dcd7e8')[None], WHITE[None], np.broadcast_to(smooth(350, 372, y), a.shape).reshape(-1, 1)), (2, 1))
-    return m
+    m.col = np.tile(lerp(rgb('#dcd7e8')[None], WHITE[None], np.broadcast_to(smooth(350, 372, y), a.shape).reshape(-1, 1)), (2, 1)); m.how = dict(share=('strap', -1)); return m
 
 
 def shoulder_frill(s):
     nw = 12
-    n = nw * (9 if DETAIL >= 1 else 4) + 1
+    n = nw * 12 + 1
     q, ph, e, wave = ruffle(n, nw)
     A, Yb = Rad(FR_A(q)), FR_Y(q)
     wd = prof([(0, 11), (.10, 21), (.28, 31), (.40, 36), (.5, 38), (.60, 35), (.72, 28), (.90, 19), (1, 10)])(q) * (.9 + .1 * np.clip(1 - e ** 4, 0, 1) ** .5)
@@ -404,8 +378,7 @@ def shoulder_frill(s):
     P = base[None] - D0[None] * (3.0 * (1 - smooth(0, .12, w)) * SX)[..., None] + D_[None] * (wd[None] * w)[..., None] * SX + Nn[None] * (wave * (3.4 - 1.5 * smooth(.6, .72, q)) * w + 1.5 * np.sin(np.pi * w))[..., None] * SX
     P[..., 1] -= DR[None] * w ** 2.2 * S
     m = plate(P, .0135, uv=frill_uv(ph, w, P.shape[:2]), mat='frill', name='shoulder_frill', line=rowline(w, n))
-    m = orient(m)
-    return m if s > 0 else m.mirror()
+    m = orient(m); m = m if s > 0 else m.mirror(); m.how = dict(wave=nw, share=('shoulder_frill', -1), loose=dict(mmd=.85, vrc=.7)); return m
 
 
 AP_IN = [(-61, 494), (-69.5, 503), (-79, 520), (-84, 540), (-86, 560), (-85.6, 580), (-82, 600), (-74, 617), (-60.5, 630), (-41, 639), (-21, 643.4), (0, 644.4)]      # 안쪽 천 (정면 그림 px)
@@ -435,7 +408,8 @@ def on_skirt(a, t, off):
 
 
 def ap_off(t):
-    return 2.6 + 3.6 * smooth(.02, .34, t)
+    """앞자락이 치마에서 뜬 거리. 벨트 밑에서는 바짝 붙어 벨트 아랫단이 깨끗이 덮음"""
+    return 2.6 - .5 * smooth(.080, .030, t) + 3.6 * smooth(.02, .34, t)
 
 
 def panel():
@@ -450,10 +424,10 @@ def panel():
     soft = (1.3 * np.cos(X / 7.6) + .6 * np.cos(X / 4.1 + 1)) * smooth(585, 512, Y) * smooth(502, 516, Y)   # 허리에서 모인 잔주름
     uv = np.stack([(X + 95) / 190, (Y - 490) / 160], -1)
     A, T = seen(X, Y, 5)
-    a = shell(on_skirt(A, T, ap_off(T) + soft), on_skirt(A, T, ap_off(T) - 1.7 + soft), uv=uv, mat='apron', name='apron')
+    a = shell(on_skirt(A, T, ap_off(T) + soft), on_skirt(A, T, ap_off(T) - 2.6 + soft), uv=uv, mat='apron', name='apron')
     full = lambda c: np.concatenate([c, (c[::-1] * [-1, 1])[1:]])
     nw = 19
-    n = nw * (10 if DETAIL >= 1 else 4) + 1
+    n = nw * 12 + 1
     s, ph, e, wave = ruffle(n, nw)
     C = curve(full(lf)[::3], n)
     O_ = curve(full(curve(AP_OUT, 60))[::3], n)
@@ -464,44 +438,36 @@ def panel():
     Q = (C - unit(D_) * 2.6)[None] * (1 - w) + O_[None] * w
     A, T = seen(Q[..., 0], Q[..., 1], 5)
     w = w[..., 0]
-    P = on_skirt(A, T, ap_off(T) - .80 + 2.6 * smooth(.1, .6, w) + wave * 3.5 * w * (.35 + .65 * grow))
+    P = on_skirt(A, T, ap_off(T) - 1.5 + 3.3 * smooth(.1, .6, w) + wave * 3.5 * w * (.35 + .65 * grow))
     f = plate(P, .0135, uv=frill_uv(ph, w, P.shape[:2]), mat='frill', name='apron_frill', line=rowline(w, n))
-    return [a, f]
+    a.how, f.how = dict(sym=True, loose=.8), dict(wave=nw, loose=.6); return [a, f]      # 앞에서 가장 잘 보이는 가장자리라 조금 더 촘촘히
 
 
-BELT = [(455.0, 62.4, 71.4, 54.4), (455.7, 64.6, 73.8, 56.6), (459, 65.0, 74.2, 57.0), (478, 63.8, 72.6, 56.0), (496, 65.6, 75.2, 58.0), (501.4, 66.2, 76.2, 59.4), (502.4, 64.2, 74.0, 57.4)]
+BELT = [(455.0, 62.4, 71.4, 54.4), (455.7, 64.6, 73.8, 56.6), (459, 65.0, 74.2, 57.0), (478, 63.8, 72.6, 56.0), (496, 66.0, 75.7, 58.4), (501.4, 67.0, 77.1, 60.2), (502.4, 65.8, 75.9, 59.0)]
 
 
-def belt(g):
-    """허리 벨트: 앞뒤로 도는 띠 하나"""
-    nb = res(72, 36)
-    m = ring([(y, a, b, c, 0, 846) for y, a, b, c in BELT], nb, 'corset', 'belt')
-    m.uv = np.stack([m.uv[:, 0], (np.repeat([r[0] for r in BELT], nb + 1) - 454) / 49.5], 1)
-    h = Group().add(m)
-    yy = np.array([450, 455.4, 459, 478, 497.0])
-    q = [(y, r[0] + .8, r[1] + .8, r[2] + .8, 0, 846) for y, r in zip(yy, _top(yy))] + [(y, hw_(t) + .8, fd_(t) + .8, bd_(t) + .8, 0, 846) for y, t in ((502, 5 / 195), (508, 11 / 195))]
-    h.cut(paint_(ring(q, nb, 'lining', 'belt_in'), LINING))
-    g.add(h)
+def belt():
+    """허리 벨트: 앞뒤로 도는 띠 하나 + 금단추 넷"""
+    nb = 72; Po = ring([(y, a, b, c, 0, 846) for y, a, b, c in BELT], nb, 'corset', 'belt').v.reshape(-1, nb + 1, 3); uv = np.stack(np.broadcast_arrays(np.linspace(0, 1, nb + 1)[None], ((np.array([r[0] for r in BELT]) - 454) / 49.5)[:, None]), -1)
+    yi = np.array([502.4, 497, 478, 459, 455.0]); q = [(y, *((_top(y)[:3] if y <= WAIST else np.array([f((y - WAIST) / 195) for f in (hw_, fd_, bd_)])) + .8), 0, 846) for y in yi]; Pi = ring(q, nb).v.reshape(-1, nb + 1, 3)
+    out = [lattice.loop([dict(P=np.concatenate([Pi[-1:], Po, Pi[:1]]), uv=np.concatenate([uv[:1], uv, uv[-1:]]), mat='corset'), dict(P=Pi, mat='lining', col=LINING, loose=(1, 3))], 'belt', sym=True)]
     f = PchipInterpolator([r[0] for r in BELT[1:6]], np.array(BELT[1:6])[:, 1:4])
-    b = []
     for x, y in ((-28, 469), (28, 469), (-28, 488.5), (28, 488.5)):
-        hw, fd, _ = f(y)
-        a = np.arcsin(x / hw)
-        n = unit(np.array([np.sin(a) / hw, 0, np.cos(a) / fd]))
-        b.append(orient(paint_(ellipsoid(W(x, y, 846 - fd * np.cos(a)) + n * .5 * SX, np.array([5.5, 5.5, 3.5]) * SX, res(18, 9), res(11, 6), rot=np.stack(frame(n), 1), mat='gold', name='belt_button'), GOLD)))
-    return b
+        hw, fd, _ = f(y); a = np.arcsin(x / hw); n = unit(np.array([np.sin(a) / hw, 0, np.cos(a) / fd]))
+        out.append(paint_(acc.bead(W(x, y, 846 - fd * np.cos(a)) + n * .5 * SX, np.array([5.5, 5.5, 3.5]) * SX, frame(n), mat='gold', name='belt_button'), GOLD))
+    return out
 
 
 def back_bow():
     """허리 뒤 큰 리본: 바깥쪽이 처진 고리 + 갈라진 꼬리"""
     k = SX
-    c = W(0, 505.5, 926)
+    c = W(0, 505.5, 927.2)
     fr = frame([0, .24, -1.0])
     out = bow(c, fr, 73 * k, 36.5 * k, 11 * k, 25 * k, RIB['white'], 'back_ribbon', droop=8 * k, sk=.22, flare=.30, pf=.76, zk=.85, knot=(9.5 * k, 14 * k, 13 * k), knot_cell=RIB['white_knot'], nu=21, nv=17)
     out.append(orient(ellipsoid(W(0, 500, 912), np.array([8, 9, 15]) * k, 14, 9, mat='ribbon', name='joint')))     # 벨트와 잇는 속 매듭
     out[-1].uv = np.tile([[.45, .75]], (len(out[-1].v), 1))
     for s in (1, -1):
-        P = np.array([W(5 * s, 514, 926), W(20 * s, 547, 946), W(39 * s, 581, 969), W(55 * s, 617, 992)])
+        P = np.array([W(5 * s, 514, 927.6), W(20 * s, 547, 947.7), W(39 * s, 581, 970.7), W(55 * s, 617, 993.7)])
         nn = np.array([.66 * s, .34, -.67])
         nrm = lambda t, C, T: unit(nn - (T @ nn)[:, None] * T)
         out.append(acc.tail_strip(P, 15 * k, 44 * k, fr, .42, RIB['white_tail'], 'back_ribbon_tail', 'ribbon', wave=1.2 * k, th=.017, normals_=nrm))
@@ -509,16 +475,8 @@ def back_bow():
 
 
 def apron():
-    g = Group()
-    g.add([bib(), strap(1), strap(-1), shoulder_frill(1), shoulder_frill(-1)] + panel())
-    b = belt(g)
-    k = SX
-    for y in (404.5, 423.0, 441.5):                                # 앞단추
-        p = top_n(np.array(0.0), np.array(y), np.array(4.6))
-        b.append(orient(paint_(ellipsoid(p, np.array([4.3, 4.3, 2.6]) * k, res(16, 9), res(9, 5), mat='shoe', name='bib_button'), rgb('#2f3868'))))
-    g.add(b)
-    g.add(back_bow())
-    return [g.mesh('apron', keep=1e-6)]
+    b = [paint_(acc.bead(top_n(np.array(0.0), np.array(y), np.array(4.6)), np.array([4.3, 4.3, 2.6]) * SX, frame([0, 0, 1.0]), mat='shoe', name='bib_button'), rgb('#2f3868')) for y in (404.5, 423.0, 441.5)]      # 앞단추
+    return [lattice.stack([bib(), strap(1), strap(-1), shoulder_frill(1), shoulder_frill(-1)] + panel() + belt() + b + back_bow(), 'apron')]
 
 
 # ---------------------------------------------------------------- 양말·구두
@@ -532,12 +490,12 @@ def socks():
         c = FX * s
         r = [(840, 26.0, 24.9, 26.1, c, 859), (847, 25.2, 24.2, 25.4, c, 858.6), (855, 24.4, 23.6, 24.6, c, 858.2), (863, 23.8, 23.2, 24.1, c, 857.9), (871, 23.4, 23.2, 23.8, c, 857.6), (882, 23.2, 25.6, 23.8, c, 857.2), (892, 23.6, 32.5, 24.2, c, 857),
              (900, 24.2, 39.0, 25.0, c, 856.5, 2.1), (907, 24.8, 49.0, 26.2, c, 855.5, 2.3), (915, 25.6, 58.0, 27.0, c, 854.5, 2.8), (922, 25.8, 60.2, 27.0, c, 854, 3.0), (927.6, 25.2, 59.6, 25.8, c, 854, 3.0), (930.4, 22.4, 55.5, 22, c, 854, 2.8), (931.3, 12, 37, 11, c, 851, 2.4)]      # 마지막 수: 발가락 쪽이 네모지게
-        o = paint_(ring(dense(r, res(28, 13)), res(40, 18), 'plain', 'sock'), WHITE)
-        i = [(829, 26.2, 24.9, 26.2, c, 859)] + [(q[0], q[1] - 1.7, q[2] - 1.7, q[3] - 1.7, *q[4:]) for q in r[:-2]] + [(929.0, 19.5, 52, 18, c, 854, 2.8)]
-        g = Group().add(o)
-        if DETAIL >= .45: g.cut(paint_(ring(dense(i, res(26, 11)), res(40, 18), 'plain', 'in'), LINING_W))      # 가벼운 판은 늘 발로 차 있는 속을 파지 않음
+        deep = lambda y: 1.7 + 3.4 * smooth(846, 872, y)     # 안쪽은 발 속으로 넉넉히 들어감 (겉과 줄 수가 달라도 비집고 나오지 않게)
+        i = [(q[0], q[1] - deep(q[0]), q[2] - deep(q[0]), q[3] - deep(q[0]), *q[4:]) for q in r[:-2]] + [(927.5, 17, 49, 16, c, 854, 2.8)]
+        Po, Pi = (ring(dense(q, n), 40).v.reshape(n, 41, 3) for q, n in ((r, 28), (i, 22)))      # 바닥에서 발목까지 올라갔다가 안쪽으로 접혀 다시 바닥까지
+        g = [lattice.loop([dict(P=np.concatenate([Po[::-1], Pi[:1]]), mat='plain', col=WHITE, lip=(0, 1)), dict(P=Pi, mat='plain', col=LINING_W, loose=(3, 6))], 'sock', sym=True)]
         nw = 11
-        nu = nw * (8 if DETAIL >= 1 else 4 if DETAIL >= .45 else 3) + 1
+        nu = nw * 12 + 1
         a = np.linspace(-np.pi, np.pi, nu)
         lob = np.abs(((a / np.pi + 1) / 2 * nw) % 1 - .5) * 2
         rows = np.array([(834.6, 32.0, 30.8, 32.0), (837.4, 30.4, 29.2, 30.4), (841, 28.1, 26.9, 28.1), (844, 27.3, 26.1, 27.3), (848, 28.6, 27.4, 28.6), (854, 27.9, 26.7, 27.9), (859, 29.6, 28.4, 29.6), (863.5, 31.6, 30.4, 31.6)])
@@ -553,8 +511,7 @@ def socks():
         e = np.resize(lob, len(f.v))
         qq = np.abs(f.uv[:, 1] - .5) * 2
         f.col = lerp(WHITE[None], rgb('#d9d4e4')[None], (smooth(.62, .95, e) * smooth(.15, .8, qq) * .9)[:, None])
-        g.add(f)
-        out.append(g.mesh('sock_L' if s > 0 else 'sock_R', keep=1e-7))
+        f.how = dict(wave=nw); out.append(lattice.stack(g + [f], 'sock_L' if s > 0 else 'sock_R'))
     return out
 
 
@@ -587,66 +544,32 @@ def _upper(a, off=0.0, n=res(17, 8)):
     return np.array(R), np.stack([ox, oy, od], -1)
 
 
+NOTCH = np.array([(834.5, 948), (838.5, 945.4), (843, 941.6), (848, 937.4), (853, 933.9), (856.4, 932.7), (858.4, 933.3), (858.9, 936), (859.0, 948)], float)      # 앞판과 뒤축 사이 홈 (깊이, 높이): 비스듬히 올라갔다가 뒤축 앞면에서 곧게 내려옴
+
+
 def shoes():
-    """메리제인: 통굽 밑창(앞판과 뒤축 사이 홈), 갑피, 발등 끈, 버클. 한 짝이 닫힌 메시 하나"""
-    n = res(72, 32)
-    a = np.linspace(-np.pi, np.pi, n + 1)
-
-    def loft(R, cols, s, name='p'):
-        P = np.array([W(FX * s + r[:, 0], r[:, 1], CD + r[:, 2]) for r in R])
-        P[:, -1] = P[:, 0]
-        m = grid(P, mat='shoe', name=name)
-        m.col = np.repeat(np.array([rgb(c) for c in cols]), n + 1, 0)
-        return m
-
-    def outline(g, y):
-        x, d = _foot(a, g)
-        return np.stack([x, np.broadcast_to(y, x.shape), d], -1)
-    out = []
+    """메리제인: 통굽 밑창(앞판과 뒤축 사이 홈), 갑피, 발등 끈, 버클"""
+    n = 72; a = np.linspace(-np.pi, np.pi, n + 1); fine = np.linspace(0, np.pi, 4000); side = np.r_[np.linspace(0, Rad(75), 16), np.zeros(len(NOTCH)), np.linspace(Rad(112), np.pi, 15)]; mid = slice(16, 16 + len(NOTCH))
+    def at(r, s): P = W(FX * s + r[:, 0], r[:, 1], CD + r[:, 2]); P[-1] = P[0]; return P
+    def outline(g, y):                                       # 밑창 테두리. 홈이 지나는 옆에서는 홈의 모서리마다 칸을 하나씩 둠 (좌우 같은 깊이라 바닥을 가로지르는 칸이 그대로 홈이 됨)
+        h = side.copy(); h[mid] = np.interp(NOTCH[:, 0], CD + _foot(fine, g)[1], fine); h = np.r_[-h[::-1], h[1:]]; x, d = _foot(h, g); return np.stack([x, np.broadcast_to(y(d) if callable(y) else y, x.shape), d], -1)
+    def notch(r): return np.stack([r[:, 0], np.minimum(r[:, 1], np.interp(CD + r[:, 2], NOTCH[:, 0], NOTCH[:, 1], 999, 999)), r[:, 2]], -1)
+    out = []; cols = lambda q: np.array([rgb(c) for c in q])[:, None]; top = lambda d: 928.2 - 8.6 * smooth(0, 16, d)      # 앞창은 두툼하고 뒤축은 더 높음
     for s in (1, -1):
-        _, d0 = _foot(a, 1.4)
-        top = 928.2 - 8.6 * smooth(0, 16, d0)               # 앞창은 두툼하고 뒤축은 더 높음
-        sole = loft([outline(-6.0, 945.0), outline(-3.0, 944.4), outline(-1.0, 942.6), outline(.2, 938.5), outline(.7, np.maximum(933.5, top + 2.2)), outline(.7, top + 1.6), outline(-.2, top), outline(-4.0, top - .2)],
-                    ['#171b38', '#1b2041', '#20264b', '#242a53', '#252b55', '#252b55', '#1a1f40', '#1a1f40'], s, 'sole')
-        U, rim = _upper(a)
-        up = loft(list(U) + [np.stack([rim[:, 0] * .97, rim[:, 1] - .5, (rim[:, 2] + 2) * .97 - 2], -1)], ['#262c56'] + ['#2d3462'] * (len(U) - 2) + ['#343c6e', '#3a4275'], s, 'upper')
-        # 끈: 발등을 넘어 양옆 갑피 속으로
         cx = FX * s
+        R = [notch(outline(g, y)) for g, y in ((-6.0, 945.0), (-3.0, 944.4), (-1.0, 942.6), (.2, 938.5), (.7, lambda d: np.maximum(933.5, top(d) + 2.2)))] + [outline(.7, lambda d: top(d) + 1.6), outline(-.2, top), outline(-4.0, lambda d: top(d) - .2), outline(-4.8, 930.8)]      # 마지막 줄: 구두 속 바닥
+        g = [lattice.loop([dict(P=np.array([at(r, s) for r in R]), mat='shoe', col=cols(['#171b38', '#1b2041', '#20264b', '#242a53', '#252b55', '#252b55', '#1a1f40', '#1a1f40', '#1a1f42']))], 'sole', sym=True)]
+        U, rim = _upper(a); Ui, ri = _upper(a, 2.3); q = np.linspace(0, 1, len(Ui))[:, None, None]; Ui = Ui + (_upper(a, 6.0)[0] - Ui) * smooth(.98, .80, q); Ui = np.minimum(Ui + np.array([0, 3.0, 0]) * smooth(1, .93, q), [1e9, 929.2, 1e9])      # 안쪽은 입구에서만 겉과 나란하고 속에서는 넉넉히 띄움
+        lip = np.stack([rim[:, 0] * .97, rim[:, 1] - .5, (rim[:, 2] + 2) * .97 - 2], -1); m = len(U); in_ = np.array([at(r, s) for r in [np.stack([ri[:, 0], ri[:, 1] - .2, ri[:, 2]], -1)] + list(Ui[::-1][1:])]); up = np.array([at(r, s) for r in list(U) + [lip]])
+        g.append(lattice.loop([dict(P=np.concatenate([in_[-1:], up, in_[:1]]), mat='shoe', col=cols(['#262c56'] * 2 + ['#2d3462'] * (m - 2) + ['#343c6e', '#3a4275', '#3a4275'])), dict(P=in_, mat='shoe', col=rgb('#1a1f42'), loose=(2, 4))], 'upper', sym=True, loose=.75))
+        # 끈: 발등을 넘어 양옆 갑피 속으로
         pts = [(-25.4, 922, 854), (-27.8, 913, 851), (-26.0, 903, 842.5), (-18.6, 895.0, 831.6), (0, 891.0, 822.6), (18.6, 895.0, 831.6), (26.0, 903, 842.5), (27.8, 913, 851), (25.4, 922, 854)]
-        ns = res(40, 20)
-        C = curve([W(cx + x * s, y, d) for x, y, d in pts], ns)
-        T = unit(np.gradient(C, axis=0))
-        N = unit(C - W(cx, 905, 866)); N = unit(N - (N * T).sum(1, keepdims=True) * T)
-        V = np.cross(T, N)
-        th = np.linspace(0, 2 * np.pi, res(16, 8) + 1)[:-1]
-        rr = lambda f, p: np.sign(f(th)) * np.abs(f(th)) ** (2 / p)
-        R = C[:, None] + V[:, None] * (rr(np.cos, 5)[None, :, None] * 6.6 * SX) + N[:, None] * (rr(np.sin, 3)[None, :, None] * 1.9 * SX)
-        st = orient_closed(paint_(grid(seam(R), mat='shoe', name='strap'), rgb('#343c6d')))
-        g = Group().add([sole, up, st])
-        # 발이 들어가는 속
-        Ui, ri = _upper(a, 2.3)
-        Ui = np.minimum(Ui, [1e9, 929.2, 1e9])
-        base = outline(-4.8, 930.8)
-        lift = np.stack([ri[:, 0], ri[:, 1] - 1.0, ri[:, 2]], -1)
-        cav = loft([base] + list(Ui[1:]) + [lift, lift - [0, 6, 0]], ['#1a1f42'] * (len(Ui) + 2), s, 'cavity')
-        # 끈은 속을 파낸 뒤에 다시 붙임 (끈 아래만 비도록)
-        g = Group().add([sole, up]).cut(cav)
-        # 앞판과 뒤축 사이 홈
-        q = np.array([(834.5, 948), (838.5, 945.4), (843, 941.6), (848, 937.4), (853, 933.9), (856.4, 932.7), (858.4, 933.3), (858.9, 936), (858.9, 948), (834.5, 948)], float)      # (깊이, 높이): 비스듬히 올라갔다가 뒤축 앞면에서 곧게 내려옴
-        G_ = np.stack([W(cx + x, q[:, 1], q[:, 0]) for x in np.linspace(-45, 45, 3)])
-        g.cut(orient_closed(paint_(grid(G_, mat='shoe', name='notch'), rgb('#141833'))))
-        g.add(st)
+        C = curve([W(cx + x * s, y, d) for x, y, d in pts], 40); T = unit(np.gradient(C, axis=0)); N = unit(C - W(cx, 905, 866)); N = unit(N - (N * T).sum(1, keepdims=True) * T); V = np.cross(T, N); th = np.linspace(0, 2 * np.pi, 17)[:-1]; rr = lambda f, p: np.sign(f(th)) * np.abs(f(th)) ** (2 / p)
+        g.append(paint_(grid(seam(C[:, None] + V[:, None] * (rr(np.cos, 5)[None, :, None] * 6.6 * SX) + N[:, None] * (rr(np.sin, 3)[None, :, None] * 1.9 * SX)), mat='shoe', name='strap'), rgb('#343c6d')))
         # 버클: 바깥쪽 끈 위의 금색 사각 테
-        i = round(28 / 39 * (ns - 1))
-        f = (V[i] * np.sign(V[i][2] + 1e-9), T[i] * np.sign(T[i][1]), N[i])
-        rr2 = np.linspace(0, 2 * np.pi, res(40, 16) + 1)
-        sq = np.stack([np.sign(np.cos(rr2)) * np.abs(np.cos(rr2)) ** .4 * 8.8, np.sign(np.sin(rr2)) * np.abs(np.sin(rr2)) ** .4 * 7.4, 0 * rr2], 1)
-        path = acc.place(sq * SX + [0, 0, 3.3 * SX], C[i], f)
-        k8 = np.linspace(0, 2 * np.pi, res(8, 5) + 1)[:-1]
-        ro = unit(path - path.mean(0))
-        b = grid(seam(path[:, None] + (ro[:, None] * np.cos(k8)[None, :, None] + f[2] * np.sin(k8)[None, :, None]) * 1.55 * SX), mat='gold', name='buckle')
-        g.add(orient(paint_(b, GOLD)))
-        out.append(g.mesh('shoe_L' if s > 0 else 'shoe_R', keep=1e-6))
+        i = 28; f = (V[i] * np.sign(V[i][2] + 1e-9), T[i] * np.sign(T[i][1]), N[i]); r2 = np.linspace(0, 2 * np.pi, 41); sq = np.stack([np.sign(np.cos(r2)) * np.abs(np.cos(r2)) ** .4 * 8.8, np.sign(np.sin(r2)) * np.abs(np.sin(r2)) ** .4 * 7.4, 0 * r2], 1)
+        path = acc.place(sq * SX + [0, 0, 3.3 * SX], C[i], f); path[-1] = path[0]; k8 = np.linspace(0, 2 * np.pi, 9)[:-1]; ro = unit(path - path[:-1].mean(0)); g.append(paint_(grid(seam(path[:, None] + (ro[:, None] * np.cos(k8)[None, :, None] + f[2] * np.sin(k8)[None, :, None]) * 1.55 * SX), mat='gold', name='buckle'), GOLD)); g[-1].how = dict(loose=.55, cols=acc.every(8, web=8, mmd=4, vrc=4))
+        out.append(lattice.stack(g, 'shoe_L' if s > 0 else 'shoe_R'))
     return out
 
 
@@ -654,7 +577,7 @@ def shoes():
 def chest_ribbon():
     """가슴 리본 + 꼬리 + 금테 브로치"""
     k = SX
-    c = W(0, 377.5, 788.5)
+    c = W(0, 377.5, 786.5)
     fr = frame([0, .20, 1.0])
     out = bow(c, fr, 42 * k, 16.8 * k, 8 * k, 9 * k, RIB['navy'], 'chest_ribbon', droop=4 * k, sk=.17, flare=.3, knot=(6 * k, 8 * k, 7.5 * k), knot_cell=RIB['plain_navy'])
     for s in (1, -1):
@@ -666,15 +589,15 @@ def chest_ribbon():
         out.append(acc.tail_strip(P, 6.5 * k, 11 * k, fr, .16, RIB['navy_tail'], 'chest_ribbon_tail', 'ribbon', skew=-.20 * s, normals_=nrm))
     p = np.asarray(c) + fr[2] * 8.6 * k
     R = np.stack(fr, 1)
-    th = np.linspace(0, 2 * np.pi, res(44, 20) + 1)
+    th = np.linspace(0, 2 * np.pi, 49)
     path = acc.place(np.stack([np.cos(th) * 7.4, np.sin(th) * 9.3, 0 * th], 1) * k, p, fr)
     ro = unit(path - path.mean(0))
-    k8 = np.linspace(0, 2 * np.pi, res(10, 6) + 1)[:-1]
+    k8 = np.linspace(0, 2 * np.pi, 9)[:-1]
     b = orient(paint_(grid(seam(path[:, None] + (ro[:, None] * np.cos(k8)[None, :, None] + fr[2] * np.sin(k8)[None, :, None]) * 1.75 * k), mat='gold', name='brooch'), GOLD))
-    gem = ellipsoid(p - fr[2] * .5 * k, np.array([6.9, 8.7, 4.5]) * k, res(28, 14), res(15, 7), rot=R, mat='gem', name='gem')
+    b.how = dict(lines=acc.every(48, web=16, mmd=16, vrc=12), cols=acc.every(8, web=8, mmd=4, vrc=4)); gem = acc.bead(p - fr[2] * .5 * k, np.array([6.9, 8.7, 4.5]) * k, fr, 48, 11, acc.every(48, web=16, mmd=16, vrc=12), mat='gem', name='gem')
     q = (gem.v - p) @ R / k
     gem.uv = np.stack([q[:, 0] / 14.6 + .5, .5 - q[:, 1] / 18.2], 1)
-    return [fuse(out + [b, orient(gem)], 'chest_ribbon')]
+    return [lattice.stack(out + [b, gem], 'chest_ribbon')]
 
 
 def skirt_ribbons():
@@ -682,7 +605,7 @@ def skirt_ribbons():
     k = SX
     for s in (1, -1):
         a, t = Rad(55) * s, (655 - WAIST) / (684 - WAIST)
-        p = skirt_pos(a, t, 5.4)
+        p = skirt_pos(a, t, 7.0)
         n = finite_n(lambda q, r: skirt_pos(q, r, 5.5, 0.0), np.array([a]), np.array([min(t, .97)]))[0]
         fr = frame(n if n[2] > 0 else -n)
         ro = Rad(8) * s
@@ -690,7 +613,7 @@ def skirt_ribbons():
         tl = [dict(path=[(-3 * k, -5 * k, 0), (-10 * k, -30 * k, 3 * k), (-15 * k, -59 * k, 5 * k)], w0=5 * k, w1=8.8 * k, notch=.5, skew=.15),
               dict(path=[(4 * k, -5 * k, 0), (14 * k, -28 * k, 3 * k), (24 * k, -52 * k, 5 * k)], w0=5 * k, w1=8.8 * k, notch=.5, skew=-.15)]
         nm = 'skirt_ribbon' + ('_L' if s > 0 else '_R')
-        out.append(fuse(bow(p, fr, 31 * k, 22.5 * k, 7.6 * k, 6.2 * k, RIB['trim'], nm, droop=1.5 * k, flare=.25, tails=tl, tail_cell=RIB['trim_tail'], knot=(5.2 * k, 8 * k, 6.8 * k), knot_cell=RIB['gold']), nm))
+        out.append(lattice.stack(bow(p, fr, 31 * k, 22.5 * k, 7.6 * k, 6.2 * k, RIB['trim'], nm, droop=1.5 * k, flare=.25, tails=tl, tail_cell=RIB['trim_tail'], knot=(5.2 * k, 8 * k, 6.8 * k), knot_cell=RIB['gold']), nm))
     return out
 
 

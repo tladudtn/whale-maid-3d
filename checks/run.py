@@ -1,4 +1,4 @@
-"""검사를 한꺼번에 돌리고 기준(checks/baseline = v5.0 의 결과)과 달라진 줄만 보여 줌. 전체 결과는 build/check/<이름>.txt
+"""검사를 한꺼번에 돌리고 기준(checks/baseline = v5.1 의 결과)과 달라진 줄만 보여 줌. 전체 결과는 build/check/<이름>.txt
 python checks/run.py                모두
 python checks/run.py closed page    고른 것만
 python checks/run.py --save [이름]   지금 결과를 새 기준으로 (모양을 일부러 바꿔 숫자가 달라졌을 때)

@@ -3,6 +3,7 @@ import numpy as np
 from scipy.ndimage import map_coordinates, spline_filter
 
 import face
+import lattice
 import solid
 from geo import *
 from paint import Canvas
@@ -162,14 +163,15 @@ RB1 = ([(361, 128), (371.6, 148), (377.6, 170), (378.2, 190), (384.2, 205), (393
        [(373, 126), (388, 144), (399, 168), (404.6, 194), (405.6, 216), (404.8, 231), (402, 242.6)])
 RB2 = ([(374, 130), (389, 150), (399, 176), (403, 200), (405.0, 219), (412.8, 236), (424.2, 255), (421.8, 272), (403.4, 295.4)],
        [(378, 124), (398, 143), (413, 165), (424, 189), (433, 215), (437, 240), (436, 262), (428, 281), (403.4, 295.4)])
+LOCK_COLS = dict(web=(0, 2, 4, 6, 8, 10, 12, 16, 20, 24), mmd=(0, 3, 6, 9, 12, 18, 24), vrc=(0, 3, 6, 9, 12, 24))      # 줄일 때 남기는 단면의 점: 0~12 겉, 12~24 속
 ARCH = [(338, 125), (329, 120.8), (320, 124.6), (305, 140), (291, 158), (279, 180), (272, 200), (268.8, 220), (268.6, 240), (270.6, 258), (274, 272), (280.4, 288)]
 
 
 def front_hair():
     out = []
 
-    def add(name, L, R, th, lift=0.0, n=34, nu=9, mirror=True, root=0.22, tip=0.35, back=0.5, conv=P, line=1.0, sink=2.2, rise=0.34):
-        n, nu = res(n, 13), res(nu, 5)
+    def add(name, L, R, th, lift=0.0, n=34, mirror=False, root=0.22, tip=0.35, back=0.5, conv=P, line=1.0, sink=2.2, rise=0.34):
+        n, nu = n + 6, 13                                    # 정밀 모델. 줄이는 것은 lattice.py
         full = lambda t: th * np.clip(t / root, 0, 1) ** 0.8 * np.minimum(1, ((1 - t) / tip + 1e-4)) ** 0.6 + 0.35
         lf = lambda t: (lift + sink) * smooth(0, rise, t) - sink      # 뿌리는 바탕 면 속에서 서서히 솟아 나옴 (다발 끝이 잘린 단으로 보이지 않게)
         m = clump(front, conv(L), conv(R), lambda t: full(t) / 100, n=n, nu=nu, lift=lambda t: lf(t) / 100, back=back, pow_=0.8, mat='hair_front', name=name)
@@ -181,74 +183,65 @@ def front_hair():
         g = np.concatenate([g, g[:, :1]], 1)
         m.uv = UF(g[..., 0], g[..., 1]).reshape(-1, 2)
         ln = np.repeat((line * np.clip(ts / 0.18, 0.0, 1) * np.clip((1 - ts) / 0.1, .35, 1))[:, None], 2 * nu - 1, 1)
-        m.line = ln.reshape(-1)
-        out.append(m)
-        if mirror:
-            r = m.mirror()
-            r.uv = m.uv * [-1, 1] + [1, 0]
-            r.name = name + '_R'
-            out.append(r)
+        m.line = ln.reshape(-1); m.how = dict(cols=LOCK_COLS); out.append(m)
+        if mirror: r = m.mirror(); r.uv = m.uv * [-1, 1] + [1, 0]; r.name = name + '_L'; r.how = m.how; out.append(r)
 
-    add('bang_center_1', *CB1, 4.4, 0.7, mirror=False)
-    add('bang_center_2', *CB2, 5.4, 2.6, mirror=False, n=46)
-    add('bang_center_3', *CB3, 4.4, 0.9, mirror=False)
-    add('bang_inner_R', *LB1, 5.0, 1.1, mirror=False)
-    add('bang_outer_R', *LB2, 4.8, 0.3, n=42, mirror=False)
-    add('bang_inner_L', *RB1, 5.0, 1.1, mirror=False)
-    add('bang_outer_L', *RB2, 4.8, 0.3, n=42, mirror=False)
+    add('bang_center_1', *CB1, 4.4, 0.7)
+    add('bang_center_2', *CB2, 5.4, 2.6, n=46)
+    add('bang_center_3', *CB3, 4.4, 0.9)
+    add('bang_inner_R', *LB1, 5.0, 1.1)
+    add('bang_outer_R', *LB2, 4.8, 0.3, n=42)
+    add('bang_inner_L', *RB1, 5.0, 1.1)
+    add('bang_outer_L', *RB2, 4.8, 0.3, n=42)
     # 옆머리 세 겹 (각도, y)
     a1 = P([(338, 122)] + ARCH[1:] + [(291.8, 312)])
     b1 = np.concatenate([P([(319, 109.5), (289, 128), (268, 154), (254, 184)]), D([(-67, 214), (-73, 242), (-74, 261), (-69, 276), (-61, 287), (-51.5, 296.5), (-43, 304.5)]), P([(291.8, 312)])])
-    add('side_1', b1, a1, 6.6, 1.0, n=56, conv=np.asarray, root=0.3)
+    add('side_1', b1, a1, 6.6, 1.0, n=56, conv=np.asarray, root=0.3, mirror=True)
     a2 = D([(-49, 113.5), (-51, 134), (-53, 160), (-56, 190), (-60, 220), (-61, 250), (-64, 276), (-69, 292), (-73, 303)])
     b2 = D([(-60, 117.5), (-73, 134), (-80, 160), (-84, 190), (-86, 220), (-88, 250), (-88, 274), (-84, 292), (-73, 303)])
-    add('side_2', b2, a2, 8.0, 1.2, n=50, conv=np.asarray, root=0.6)
+    add('side_2', b2, a2, 8.0, 1.2, n=50, conv=np.asarray, root=0.6, mirror=True)
     a3 = D([(-66, 121), (-74, 138), (-77, 164), (-79, 194), (-80, 224), (-81, 254), (-80, 280), (-81, 299)])
     b3 = D([(-74, 134), (-82, 152), (-89, 180), (-93, 206), (-96, 230), (-97, 254), (-92, 280), (-81, 299)])
-    add('side_3', b3, a3, 7.5, 0.4, n=46, conv=np.asarray, root=0.6)
-    # 바탕: 머리띠부터 이마 위까지 빈틈을 메우는 얇은 면
-    yb, lim = band_line(.6)
-    na, ny = res(73, 31), 16 if DETAIL >= 1 else 10 if DETAIL >= .45 else 8
-    a = np.radians(np.linspace(-98, 98, na))
-    top = yb(np.abs(np.degrees(a)))
-    bot = prof([(0, 204), (9, 198), (13, 184), (17.5, 180), (22, 186), (30, 204), (42, 214), (56, 236), (72, 262), (86, 262), (98, 236)])(np.abs(np.degrees(a)))
-    v = 1 - (1 - np.linspace(0, 1, ny)[:, None]) ** (1.35 if DETAIL >= 1 else 1.9)      # 둥글게 꺾이는 정수리 쪽을 촘촘히
-    Y = bot * (1 - v) + top * v
-    A_ = np.repeat(a[None], ny, 0)
-    p, n = front(A_, Y)
-    m = grid(p + n * 0.004, uv=UF(A_, Y), mat='hair_front', name='front_base')
-    if (normals(m).reshape(ny, na, 3)[ny // 2, na // 2] * n[ny // 2, na // 2]).sum() < 0:
-        m.flip()
-    m.line = np.zeros(len(m.v)); base = solidify(m, .030)
-    # 조각별로 나눔: 앞머리 셋(가운데 C, 캐릭터 왼쪽 L, 오른쪽 R)과 구레나룻 둘. 바탕 면은 가르마 선을 따라 자름
-    sets = {k: [] for k in ('bangC', 'bangL', 'bangR', 'sideL', 'sideR')}
+    add('side_3', b3, a3, 7.5, 0.4, n=46, conv=np.asarray, root=0.6, mirror=True)
+    # 조각별로 나눔: 앞머리 셋(가운데 C, 캐릭터 왼쪽 L, 오른쪽 R)과 구레나룻 둘. 조각마다 머리띠부터 이마 위까지 빈틈을 메우는 바탕 면이 밑에 깔림
+    sets = {k: [m] for k, m in bases().items()}
     for q in out:
         L_ = q.v[:, 0].mean() > 0; sets['bangC' if q.name.startswith('bang_center') else ('bang' if q.name.startswith('bang') else 'side') + ('L' if L_ else 'R')].append(q)
-    for k, poly in regions().items():
-        sets[k].insert(0, solid.Group().add(base.copy()).clip(wedge(poly)).mesh('front_base_' + k, keep=1e-7))
     return sets
 
 
-def regions():
-    """앞머리 조각의 경계 (각도(도), 높이 px). 원본 정면 그림의 가르마·결 선을 그대로 따라감"""
-    deg = lambda p: np.stack([np.degrees(P(p)[:, 0]), np.array(p, float)[:, 1]], 1); mir = lambda p: p * [-1, 1]
-    smooth_ = lambda p, n: curve(np.array(p, float), res(n, 12))
-    arch = smooth_(deg(ARCH), 60); arch = np.concatenate([arch, [[arch[-1, 0] + 1.5, 300], [arch[-1, 0] + 4, 345]]])
-    cL = smooth_(deg([(338, 125), (330.5, 135.5), (324, 145), (317, 165), (314, 181), (313, 190)]), 30); cL = np.concatenate([cL, [[cL[-1, 0], 345]]])
-    cR = smooth_(deg([(353, 125), (360, 134.5), (368.7, 146), (376.2, 168), (379, 190)]), 30); cR = np.concatenate([cR, [[cR[-1, 0], 345]]]); cR[0] = mir(cL[0])      # 가르마 끝점이 구레나룻 조각과 정확히 만나게
-    top = 98.3; t0 = np.array([[0.0, top], [0.0, 121.6], [cL[0, 0] * .55, 122.6]]); arcR = mir(arch)      # 구레나룻은 가운데 가르마에서 만남
-    return dict(bangC=np.concatenate([cL, cR[::-1], mir(t0[2:]), t0[1:]]), bangR=np.concatenate([arch, cL[::-1][:-1]]), bangL=np.concatenate([cR, arcR[::-1][:-1]]),
-                sideR=np.concatenate([[[-104, top], [-104, 345]], arch[::-1], t0[::-1]]), sideL=np.concatenate([mir(t0), arcR, [[104, 345], [104, top]]]))
+BASE_LOW = prof([(0, 204), (9, 198), (13, 184), (17.5, 180), (22, 186), (30, 204), (42, 214), (56, 236), (72, 262), (86, 262), (98, 236)])      # 바탕 면의 아래 끝 (각도 -> 높이)
 
 
-def wedge(poly, depth=(-14.0, 14.0)):
-    """(각도, 높이) 다각형을 머리 바깥쪽으로 세운 기둥: 바탕 면을 이 모양으로 도려냄"""
-    import manifold3d as m3
-    p = np.asarray(poly, float); ar = (p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]).sum()
-    s = m3.Manifold.extrude(m3.CrossSection([p if ar > 0 else p[::-1]]), 1.0).refine_to_length(5.0 if DETAIL >= 1 else 6.0).to_mesh()
-    q, t = np.asarray(s.vert_properties, float)[:, :3], np.asarray(s.tri_verts).astype(np.int64); a, y = np.radians(q[:, 0]), q[:, 1]
-    r = _look(T_front, a, np.clip(y, 98.2, 339)) + depth[0] + (depth[1] - depth[0]) * q[:, 2]; r = np.maximum(r, 1.0)
-    return Mesh(H(CX + r * np.sin(a), y, CD(y) - r * np.cos(a)), None, t, uv=UF(a, y), mat='hair_front', name='wedge', line=np.zeros(len(q)))
+def bases():
+    """바탕 면 다섯 장. 경계는 원본 정면 그림의 가르마·결 선. 줄과 칸이 가르마를 따라 흐르는 격자 하나씩 (잘라 내지 않아 이음매가 쪼개지지 않음)"""
+    deg = lambda p: np.stack([np.degrees(P(p)[:, 0]), np.array(p, float)[:, 1]], 1); low = lambda a: BASE_LOW(np.abs(a))
+    def cutoff(c):                                           # 선을 바탕의 아래 끝까지 이어 자름
+        c = np.concatenate([c, [[c[-1, 0], 345.0]]]); c = curve(c, 400) if len(c) < 3 else np.stack([np.interp(np.linspace(0, 1, 800), np.linspace(0, 1, len(c)), c[:, k]) for k in (0, 1)], 1); k = int(np.argmax(c[:, 1] >= low(c[:, 0]))); return c[:k + 1]
+    def even(c, n): d = np.r_[0, np.cumsum(np.hypot(np.diff(c[:, 0]) * 1.2, np.diff(c[:, 1])))]; t = np.linspace(0, d[-1], n); return np.stack([np.interp(t, d, c[:, k]) for k in (0, 1)], 1)
+    arch = cutoff(curve(deg(ARCH), 200)); cL = cutoff(curve(deg([(338, 125), (330.5, 135.5), (324, 145), (317, 165), (314, 181), (313, 190)]), 120)); cR = cutoff(curve(deg([(353, 125), (360, 134.5), (368.7, 146), (376.2, 168), (379, 190)]), 120)); a0 = abs(cL[0, 0])
+    head = np.array([[0, 121.6], [-a0 * .55, 122.6]]); yb, lim = band_line(.6)
+
+    def patch(L, R, name, n, m, down=.004, ease_=1.0, wide=(0, 0)):
+        """두 선 L, R (위 -> 아래) 사이의 격자 (줄 n, 칸 m). 아래 끝은 바탕의 끝선에 맞춤. wide: 이웃 조각 밑으로 더 넣는 각도"""
+        L, R = even(L, n), even(R, n); L = L + np.c_[-wide[0] * np.linspace(0, 1, n) ** .5, 0 * L[:, 1]]; R = R + np.c_[wide[1] * np.linspace(0, 1, n) ** .5, 0 * R[:, 1]]; u = np.linspace(0, 1, m)[None, :, None]; G = L[:, None] * (1 - u) + R[:, None] * u
+        G[..., 1] += np.linspace(0, 1, n)[:, None] ** 3 * (low(G[-1, :, 0]) - G[-1, :, 1]); A, Y = np.radians(G[..., 0]), G[..., 1]; p, nn = front(A, Y); q = grid(p + nn * down, uv=UF(A, Y), mat='hair_front', name='front_base_' + name)
+        if (normals(q).reshape(n, m, 3)[n // 2, m // 2] * nn[n // 2, m // 2]).sum() < 0: q.flip()
+        q.line = np.zeros(len(q.v)); N = normals(q).reshape(n, m, 3); N[0] = N[1]; q.nrm = N.reshape(-1, 3); q = solidify(q, .030); q.how = dict(loose=1.5); return q      # 거의 다발에 덮이는 면. 한 점으로 모이는 첫 줄은 다음 줄의 방향으로 두께를 줌
+    mir = lambda c: c * [-1, 1]; top = np.array([[-a0 * f, y] for f, y in ((1, 125), (.55, 122.6), (0, 121.6))]); out = {}
+    # 가운데: 위쪽 끝은 가르마 (왼쪽 끝 - 가운데 - 오른쪽 끝)
+    n, m = 25, 23; L, R = even(cL, n), even(np.concatenate([mir(cL[:1]), cR]), n); u = np.linspace(0, 1, m); G = L[:, None] * (1 - u[None, :, None]) + R[:, None] * u[None, :, None]; w = 1 - np.linspace(0, 1, n)[:, None]
+    G[..., 1] += w ** 2 * (np.interp(np.abs(G[0, :, 0]), [0, a0 * .55, a0], [121.6, 122.6, 125.0]) - G[0, :, 1]) + (1 - w) ** 3 * (low(G[-1, :, 0]) - G[-1, :, 1]); G[..., 0] += (2 * u - 1)[None] * 1.4 * (1 - w) ** .5; A, Y = np.radians(G[..., 0]), G[..., 1]; p, nn = front(A, Y)
+    q = grid(p + nn * .001, uv=UF(A, Y), mat='hair_front', name='front_base_C')
+    if (normals(q).reshape(n, m, 3)[n // 2, m // 2] * nn[n // 2, m // 2]).sum() < 0: q.flip()
+    q.line = np.zeros(len(q.v)); q = out['bangC'] = solidify(q, .030); q.how = dict(loose=1.5)
+    out['bangR'] = patch(arch, cL, 'R', 27, 21, .002, wide=(1.2, 0)); out['bangL'] = patch(cR, mir(arch), 'L', 27, 21, .002, wide=(0, 1.2))
+    # 구레나룻: 가운데 가르마에서 머리띠를 따라 옆으로 돌아 내려옴. 안쪽 선 = 가르마와 결 선, 바깥 선 = 머리띠 밑과 뒤쪽 끝
+    inner = np.concatenate([head, arch]); a = np.linspace(0, 98, 160); outer = np.concatenate([np.stack([-a, yb(a)], 1), [[-98.0, float(low(98.0))]]]); n, m = 61, 19; e_ = np.linspace(0, 1, n)
+    I_, O_ = even(inner, n), even(outer, n); u = 1 - (1 - np.linspace(0, 1, m)) ** 1.2; G = I_[:, None] * (1 - u[None, :, None]) + O_[:, None] * u[None, :, None]; G[..., 1] += e_[:, None] ** 4 * (low(G[-1, :, 0]) - G[-1, :, 1]); A, Y = np.radians(G[..., 0]), G[..., 1]; p, nn = front(A, Y)
+    q = grid(p + nn * .004, uv=UF(A, Y), mat='hair_front', name='front_base_side')
+    if (normals(q).reshape(n, m, 3)[n // 2, m // 2] * nn[n // 2, m // 2]).sum() < 0: q.flip()
+    q.line = np.zeros(len(q.v)); q = solidify(q, .030); out['sideR'] = q; r = q.mirror(); r.uv = q.uv * [-1, 1] + [1, 0]; out['sideL'] = r; q.how = r.how = dict(loose=1.5); return out
 
 
 HAIRLINE = prof([(0, 151), (14, 150), (28, 154), (44, 166), (58, 182), (72, 197), (83, 212), (89, 236), (94, 262), (110, 264)])           # 이마선 (각도 -> 높이). 옆은 귀 앞으로 내려와 뒷머리와 이어짐
@@ -265,8 +258,7 @@ def scalp():
     sd = smooth(l0 - 13, l0 + 1, np.broadcast_to(aa, Y.shape)); s = np.clip((Y - mid) / (low - mid), 0, 1); r = (R - 5.6) * (1 - smooth(.25, 1, s)) + (F + 2.7) * smooth(.25, 1, s); r = np.minimum(r, R - (4.8 if DETAIL >= 1 else 6.5 if DETAIL >= .45 else 8.5)); r[:2] = (dm - 1.7)[:2]; r = r * (1 - sd) + (dm - 1.7) * sd      # 머리띠에 가려지는 자리에서 한 단 내려가, 앞머리 바탕보다 늘 안쪽에 있음
     pos = lambda r: H(CX + r * np.sin(A), Y, CD(Y) - r * np.cos(A)); V = (Y - top) / (low - top)
     m = shell(pos(r)[::-1], pos(r - 2.4)[::-1], uv=np.stack([(np.broadcast_to(u, Y.shape) + 2) / 4, .10 + .78 * V], -1)[::-1], line=(.7 * smooth(.35, .8, V))[::-1], mat='hair_lock', name='scalp')
-    m.col = np.repeat((rgb('#4862ac') * np.array([.86, .89, .95]))[None], len(m.v), 0)
-    return orient(m)
+    m.col = np.repeat((rgb('#4862ac') * np.array([.86, .89, .95]))[None], len(m.v), 0); m = orient(m); m.how = dict(loose=2.4); return m      # 앞머리를 떼어야 보이는 곳
 
 
 # ---------------------------------------------------------------- 턱 아래로 내려오는 긴 머리: 원본 세 그림의 윤곽선
@@ -366,8 +358,7 @@ def back_hair():
         m.col = np.array([.74, .78, .87]) * (1 - k_) + np.array([.97, .97, .99]) * k_
         f_ = np.tile((smooth(.02, .55, np.broadcast_to(ph, Y.shape)) * smooth(258, 330, Y) * smooth(1.0, .45, np.linspace(0, 1, ny)[:, None]))[::-1].reshape(-1), len(m.v) // Y.size)[:, None]      # 가장자리는 모두 겉면 색으로 풀림 (끝이 잘린 판으로 보이지 않게)
         m.col = 1 - (1 - m.col) * f_
-        m.line = np.zeros(len(m.v))
-        out.append(orient(m))
+        m.line = np.zeros(len(m.v)); m = orient(m); m.how = dict(loose=2.4, share=('back_inner', -1)); out.append(m)
 
     # 삐져나온 가는 가닥: 귀 뒤 좌우 (원본의 고리 모양 틈)
     for s in (1, -1):
@@ -387,13 +378,13 @@ def side_strands():
         o = unit(np.array([.36 * s, .06, 1.0]))
         # 굵은 가닥: S 자로 휘고 끝이 안쪽으로 뻗침
         a = H(CX + np.array([-101, -96, -87, -79, -72.5, -65, -60, -61.5, -68.5, -73.5, -71.5, -63.5, -54]) * -s, [238, 262, 288, 312, 332, 350, 366, 381, 393, 403, 411, 416, 417],
-              [856, 850, 842.5, 832, 820.5, 808, 799.5, 797, 798.5, 799, 796.5, 792.5, 788.5])      # 옷 위에 얹히도록 가슴 쪽 천보다 앞에 둠
+              [856, 850, 842.5, 831.5, 819.4, 806.6, 798.0, 795.5, 797.0, 797.5, 795.0, 791.0, 787.0])      # 옷 위에 얹히도록 가슴 쪽 천보다 앞에 둠
         w = [(0, .15), (.14, .55), (.30, .95), (.46, 1), (.62, .93), (.74, .80), (.84, .72), (.92, .42), (1, .02)]
         out.append(lock('front_strand' + ('_L' if s > 0 else '_R'), a, 13.5, 8, o, var=2, n=46, wprof=w, col=grad))
         # 가는 가닥
-        b = H(CX + np.array([-108, -105, -101, -96, -93, -89.5, -83.5, -76, -71]) * -s, [240, 264, 288, 308, 326, 344, 358, 367, 370.5], [868, 863, 856.5, 847.5, 838, 827, 818.5, 813, 810])
+        b = H(CX + np.array([-108, -105, -101, -96, -93, -89.5, -83.5, -76, -71]) * -s, [240, 264, 288, 308, 326, 344, 358, 367, 370.5], [868, 863, 856.5, 847.0, 837.0, 825.6, 817.0, 811.5, 808.5])
         out.append(lock('front_strand_b' + ('_L' if s > 0 else '_R'), b, 7.5, 6, o, var=3, n=34, wprof=[(0, .3), (.2, .9), (.5, 1), (.75, .7), (1, .02)], nu=9, col=grad))
-        c = H(CX + np.array([-70, -62, -56, -52.5, -52, -55, -60, -64]) * -s, [322, 340, 356, 370, 380, 389, 396, 400], [819, 807, 798, 793, 791, 791, 793, 795])
+        c = H(CX + np.array([-70, -62, -56, -52.5, -52, -55, -60, -64]) * -s, [322, 340, 356, 370, 380, 389, 396, 400], [818.5, 806, 796.6, 791.5, 789.5, 789.5, 791.5, 793.5])
         out.append(lock('front_strand_c' + ('_L' if s > 0 else '_R'), c, 5.0, 5, o, var=1, n=30, wprof=[(0, .4), (.25, 1), (.7, .8), (1, .02)], nu=9, col=grad))
     return out
 
@@ -413,19 +404,18 @@ def ahoge():
     m = strand(pts, lambda t: wp(t) * .066, lambda t: wp(t) * .046, [-.18, .25, 1.0], n=res(48, 18), sec=section(res(12, 6), 1, .8, .9), mat='hair_lock', name='ahoge')
     m.uv = np.stack([np.full(len(m.v), .055), m.uv[:, 1]], 1)
     m.col = np.repeat(rgb('#4d67b3')[None], len(m.v), 0)
-    solid.close(m); m.mats = ['hair_lock']; m.tm = np.zeros(len(m.tri()), int)
-    return [m]
+    return [lattice.stack([m], 'ahoge')]
 
 
 def front_pieces():
     """앞머리 셋 + 구레나룻 둘. 조각마다 닫힌 메시 하나"""
     sets = front_hair()
     for q in side_strands(): sets['sideL' if q.v[:, 0].mean() > 0 else 'sideR'].append(q)
-    return {k: [solid.fuse(v, dict(bangC='bangs_C', bangL='bangs_L', bangR='bangs_R', sideL='sidelock_L', sideR='sidelock_R')[k], keep=1e-7)] for k, v in sets.items()}
+    return {k: [lattice.stack(v, dict(bangC='bangs_C', bangL='bangs_L', bangR='bangs_R', sideL='sidelock_L', sideR='sidelock_R')[k])] for k, v in sets.items()}      # 다발은 바탕에 얹힐 뿐이라 합치지 않음 (합치면 이음매가 잘게 쪼개짐)
 
 
 def back_piece():
-    m = solid.stack(back_hair() + [scalp()], 'hair_back')      # 가닥은 서로 얹힐 뿐 뚫지 않으므로 합치지 않음 (합치면 이음매가 톱니처럼 쪼개짐)
+    m = lattice.stack(back_hair() + [scalp()], 'hair_back')      # 가닥은 서로 얹힐 뿐 뚫지 않으므로 합치지 않음 (합치면 이음매가 톱니처럼 쪼개짐)
     # 안쪽(등을 보는 쪽)은 조각에 상관없이 높이로만 정한 한 가지 어두운 색: 겹친 자리가 얼룩지지 않게
     x, y, d = m.v[:, 0] * 100, CHIN + (CH - m.v[:, 1]) * 100, NECK_D - m.v[:, 2] * 100
     o = unit(np.stack([x / np.maximum(EX(y), 1) ** 2, 0 * x, -(d - EC(y)) / np.maximum(ED(y), 1) ** 2], 1))

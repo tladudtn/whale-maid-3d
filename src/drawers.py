@@ -4,10 +4,11 @@ import numpy as np
 from scipy.interpolate import PchipInterpolator
 
 import body
+import lattice
 from acc import RIB, bow, frame
 from geo import *
 from paint import Canvas
-from solid import Group, stack
+from solid import Group
 
 W, Rad, S, SX, SOLE, NECK_D = body.B3, np.radians, body.S, body.SX, body.SOLE, body.NECK_D
 Y0, Y1 = 552.0, 704.0                                        # 그림이 덮는 높이
@@ -61,58 +62,45 @@ def _round(tab, y, a, off, cx=0.0):
     return c + cx, (hw + off) * sn, cd + np.where(cs > 0, -(f + off) * cs, -(b + off) * cs)
 
 
-def ruffle(tab, rows, nw, per, name, s=0, wave=.05):
+def ruffle(tab, rows, nw, name, s=0):
     """밴드에 물린 프릴: rows [(y, 겉으로 뜬 px, 물결 크기)]. s: 다리 쪽 (0 이면 허리)"""
     from outfit import tube_shell
-    r = np.array(rows, float); n = nw * per + 1; a = np.linspace(-np.pi, np.pi, n); e = np.abs(((a / np.pi + 1) / 2 * nw) % 1 - .5) * 2; k = 8 if DETAIL >= 1 else 5 if DETAIL >= .45 else 4; q = np.linspace(0, 1, k); z = np.linspace(0, 1, len(r))
+    r = np.array(rows, float); n = nw * 12 + 1; a = np.linspace(-np.pi, np.pi, n); e = np.abs(((a / np.pi + 1) / 2 * nw) % 1 - .5) * 2; k = 8; q = np.linspace(0, 1, k); z = np.linspace(0, 1, len(r))
     y, off, w = (PchipInterpolator(z, r[:, i])(q)[:, None] for i in range(3))
 
     def at(o):
         near = 1 - (.72 * smooth(.15, .95, -np.sin(a))[None] if s else 0)      # 두 다리 사이에서는 덜 벌어져 서로 닿지 않음
         c, x, d = _round(tab, np.clip(y, tab[0][0], tab[0][-1]), a, (off + w * np.cos(np.pi * e)[None]) * near + o); P = W((c + x) * (s or 1), y + .35 * w * e[None] ** 2 * np.sign(y - r[len(r) // 2, 0]), d); P[:, -1] = P[:, 0]; return P
     uv = np.stack([np.broadcast_to(np.abs((a / np.pi + 1) / 2 * nw % 2 - 1), (k, n)), np.broadcast_to(.03 + .94 * np.abs(q[:, None] * 2 - 1) if s else .97 - .94 * q[:, None], (k, n))], -1)
-    return tube_shell(at(.6), at(-.6), uv, mat='frill', name=name)
+    m = tube_shell(at(.6), at(-.6), uv, mat='frill', name=name); m.how = dict(wave=nw, **(dict(share=('drawers_frill', -1)) if s else {})); return m
 
 
 def cord(tab, y0, y1, off, name, s=0):
     """밴드 위에 두른 남색 끈"""
-    n = res(56, 16 if DETAIL < .45 else 22) + 1; a = np.linspace(-np.pi, np.pi, n); h = y1 - y0
+    n = 57; a = np.linspace(-np.pi, np.pi, n); h = y1 - y0
     y = np.array([y0, y0 + .12 * h, y0 + .5 * h, y1 - .12 * h, y1])[:, None]; o = np.array([-3.0, off - .35, off, off - .35, -3.0])[:, None]
-    if DETAIL < .45: y, o = y[[0, 1, 3, 4]], o[[0, 2, 2, 4]]
     c, x, d = _round(tab, y, a, o); P = W((c + x) * (s or 1), np.broadcast_to(y, x.shape), d); P[:, -1] = P[:, 0]; q = RIB['plain_navy']
     uv = np.stack([np.broadcast_to(q[0] + (q[2] - q[0]) * (.5 + .4 * np.cos(a)), x.shape), np.broadcast_to(q[1] + (q[3] - q[1]) * np.linspace(.12, .9, len(y))[:, None], x.shape)], -1)
-    return orient(grid(P, uv=uv, mat='ribbon', name=name))
-
-
-def pillow(pts, c, fr, zf, zb, cell, box, name):
-    """윤곽 점 몇 개로 된 도톰한 판 (VRChat 판의 작은 리본용). box: 그림 칸에 맞출 윤곽의 범위"""
-    p = np.array(pts, float); n = len(p); P = np.concatenate([np.c_[p, np.zeros(n)], [[*p.mean(0), zf]], [[*p.mean(0), -zb]]]); r_, u_, n_ = fr; i = np.arange(n); j = (i + 1) % n
-    (x0, y0, x1, y1), q = box, np.clip((P[:, :2] - box[:2]) / (np.array(box[2:]) - box[:2]), .02, .98); uv = np.stack([cell[0] + (cell[2] - cell[0]) * q[:, 0], cell[1] + (cell[3] - cell[1]) * (1 - q[:, 1])], 1)
-    return orient(Mesh(np.asarray(c) + P @ np.stack([r_, u_, n_]), None, np.concatenate([np.stack([i, j, np.full(n, n)], 1), np.stack([j, i, np.full(n, n + 1)], 1)]), uv=uv, mat='ribbon', name=name))
+    m = orient(grid(P, uv=uv, mat='ribbon', name=name)); m.how = dict(sym=not s, **(dict(share=('drawers_band', -1)) if s else {})); return m
 
 
 def tie(tab, a, y, off, size, name, s=1, tail=1.0):
     """끈을 묶은 작은 리본"""
     k = SX * size; c, x, d = (float(q) for q in _round(tab, np.array(y), np.array(a), off)); p = W((c + x) * s, y, d); n = np.array([np.sin(a) * s, .06, np.cos(a)]); fr = frame(n)
-    if DETAIL < .45:
-        out = [pillow([(-.6 * g * k, -2.0 * k), (g * 7 * k, -5.0 * k), (g * 12.2 * k, -5.6 * k), (g * 11.4 * k, 0), (g * 12.2 * k, 5.2 * k), (g * 7 * k, 5.0 * k), (-.6 * g * k, 2.0 * k)], p, fr, 3.4 * k, 1.6 * k, RIB['navy'], (0, -5.8 * k, 12.4 * k, 5.4 * k) if g > 0 else (0, -5.8 * k, -12.4 * k, 5.4 * k), name + str(g)) for g in (1, -1)]
-        tl = [pillow([(g * .2 * k, -1 * k), (g * 3.4 * k, -10 * k * (.4 + .6 * tail)), (g * 6.2 * k, -11 * k * (.4 + .6 * tail)), (g * 2.4 * k, -.6 * k)], p, fr, 1.1 * k, 1.0 * k, RIB['plain_navy'], (-7 * k, -12 * k, 7 * k, 0), name + 't' + str(g)) for g in (1, -1)]
-        return out + tl + [pillow([(-2.3 * k, -3 * k), (2.3 * k, -3 * k), (2.3 * k, 3 * k), (-2.3 * k, 3 * k)], p, fr, 4.6 * k, 1.5 * k, RIB['plain_navy'], (-2.4 * k, -3.1 * k, 2.4 * k, 3.1 * k), name + 'k')]
     T = [dict(path=[(-1.0 * k, -1.5 * k, 0), (-4.0 * k, -8 * k, .8 * k), (-6.5 * k, -15 * k * tail, 1.0 * k)], w0=1.6 * k, w1=2.5 * k, notch=.35), dict(path=[(1.2 * k, -1.5 * k, 0), (4.4 * k, -7 * k, .8 * k), (8.0 * k, -13 * k * tail, 1.0 * k)], w0=1.6 * k, w1=2.5 * k, notch=.35)]
-    return bow(p, fr, 12.5 * k, 6.0 * k, 2.4 * k, 3.0 * k, RIB['navy'], name, droop=1.0 * k, flare=.2, tails=T if DETAIL >= .45 else (), tail_cell=RIB['navy_tail'], knot=(2.2 * k, 3.0 * k, 3.0 * k), knot_cell=RIB['plain_navy'], nu=11, nv=9)
+    return bow(p, fr, 12.5 * k, 6.0 * k, 2.4 * k, 3.0 * k, RIB['navy'], name, droop=1.0 * k, flare=.2, tails=T, tail_cell=RIB['navy_tail'], knot=(2.2 * k, 3.0 * k, 3.0 * k), knot_cell=RIB['plain_navy'], nu=11, nv=9)
 
 
 def wear(b):
     """몸(body.body 의 결과)에 입혀 닫힌 메시 하나로"""
-    b = b.copy(); b.sway = np.zeros(len(b.v)); t = b.tri(); b.sway[np.unique(t[b.tm == b.mats.index('plain')])] = 1.0; b.mat = 'skin'; per = 6 if DETAIL >= 1 else 4 if DETAIL >= .45 else 3
-    g, bits = Group().add(b).add(cloth()), []; put = (lambda *m: g.add(*m)) if DETAIL >= .45 else (lambda *m: bits.extend(x for q in m for x in (q if isinstance(q, list) else [q])))      # 가벼운 판은 장식을 합치지 않고 닫힌 조각 그대로 얹음 (잘게 쪼개지는 면을 아낌)
-    put(ruffle(HIP, [(553.5, 5.4, 1.7), (560, 2.6, .7), (566, 1.6, .2)], 22 if DETAIL >= .45 else 10, per, 'drawers_waist'), cord(HIP, 565.0, 570.4, 3.6, 'drawers_cord'), tie(HIP, 0.0, 568.0, 4.2, 1.0, 'drawers_bow'))
+    b = b.copy(); b.sway = np.zeros(len(b.v)); t = b.tri(); b.sway[np.unique(t[b.tm == b.mats.index('plain')])] = 1.0; b.mat = 'skin'
+    bits = [ruffle(HIP, [(553.5, 5.4, 1.7), (560, 2.6, .7), (566, 1.6, .2)], 22, 'drawers_waist'), cord(HIP, 565.0, 570.4, 3.6, 'drawers_cord')] + tie(HIP, 0.0, 568.0, 4.2, 1.0, 'drawers_bow')
     for s, k in ((1, 'L'), (-1, 'R')):
-        put(ruffle(LEG, [(672.5, 7.2, 1.6), (678.5, 4.2, .7), (683, 2.6, .2), (687, 3.4, .5), (693, 7.2, 1.8), (700, 11.0, 3.0)], 13 if DETAIL >= .45 else 8, per, 'drawers_frill_' + k, s), cord(LEG, 680.6, 685.8, 4.4, 'drawers_band_' + k, s), tie(LEG, Rad(48), 683.0, 5.2, .82, 'drawers_tie_' + k, s, .7))
+        bits += [ruffle(LEG, [(672.5, 7.2, 1.6), (678.5, 4.2, .7), (683, 2.6, .2), (687, 3.4, .5), (693, 7.2, 1.8), (700, 11.0, 3.0)], 13, 'drawers_frill_' + k, s), cord(LEG, 680.6, 685.8, 4.4, 'drawers_band_' + k, s)] + tie(LEG, Rad(48), 683.0, 5.2, .82, 'drawers_tie_' + k, s, .7)
     import body as bd
-    put(*bd.fingers(), *bd.toes())                            # 손가락·발가락과 손발톱
+    g = Group().add(b).add(cloth()).add(*bd.fingers(), *bd.toes())      # 살과 천, 손가락·발가락과 손발톱은 하나로 합침
     m = g.mesh('body', keep=1e-6); t = m.tri(); i = m.mats.index('skin'); m.mats = m.mats + ['plain']; m.tm = np.where((m.tm == i) & (m.sway[t].mean(1) > .5), len(m.mats) - 1, m.tm); m.sway = None; m = bd.palm(m)
-    return stack([m] + bits, 'body') if bits else m
+    return lattice.mix(m, bits, 'body')                      # 프릴·끈·리본은 반듯한 격자 조각을 얹기만 함 (합치면 잘게 쪼개짐)
 
 
 def tex():

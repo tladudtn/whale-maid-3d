@@ -103,7 +103,7 @@ def unwrap(cs, size, pad=5):
             u, inv = np.unique(c.tri[~bad], return_inverse=True)
             A.add_mesh((c.v[u] * k).astype(np.float32), inv.reshape(-1, 3).astype(np.uint32), c.n[u].astype(np.float32))
             info.append((c, bad, u, k))
-        co = xatlas.ChartOptions(); co.max_iterations = 2; co.normal_deviation_weight = o.get('dev', 1.6); co.max_cost = o.get('cost', 3.0); co.normal_seam_weight = 1.0
+        co = xatlas.ChartOptions(); co.max_iterations = 2; co.normal_deviation_weight = o.get('dev', 1.6); co.max_cost = o.get('cost', 3.0); co.normal_seam_weight = 1.0; co.max_boundary_length = o.get('most', 0.0)
         po = xatlas.PackOptions(); po.padding = pad; po.bilinear = True; po.create_image = False
         if o.get('tpu'):
             po.texels_per_unit = o['tpu']
@@ -113,6 +113,10 @@ def unwrap(cs, size, pad=5):
         return A, info
 
     A, info = run(cs)
+    for most in (800.0, 400.0):                              # 치마 한 바퀴를 도는 프릴이 한 줄로 길게 펼쳐지면 그림이 몇 배로 커짐. 그럴 때만 조각의 둘레를 제한해 나눠 펼침 (보통은 1.2~1.3배)
+        if max(A.width, A.height) <= size * 1.3: break
+        B = run(cs, most=most)
+        if max(B[0].width, B[0].height) < max(A.width, A.height): A, info = B
     out = []
     for i, (c, bad, u, k) in enumerate(info):
         vm, f, uv = A[i]

@@ -24,6 +24,6 @@ if lv == 'vrc':
             keep.append((m, m.v, m.nrm)); m.rest = m.v; n = normals(m) if m.nrm is None else m.nrm; m.v, m.nrm = rig.deform(m.v, m.bi, m.bw, T), rig.deform_n(n, m.bi, m.bw, T)
     bake.bake_split(P, only={'face'})
     for m, v, k in keep: m.v, m.nrm = v, k; del m.rest
-print(slim.all(P, lv, mats.table()))
+print(slim.all(P, lv, mats.table(), say=True))
 pickle.dump(P, open(sys.argv[1], 'wb'))
 print('가벼운 판', lv, sum(len(m.tri()) for p in P for m in p['meshes']), '삼각형', sum(len(m.v) for p in P for m in p['meshes']), '점')

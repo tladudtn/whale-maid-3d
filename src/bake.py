@@ -20,21 +20,21 @@ def hemi(n, seed=1):
 
 
 def _cast(rt, org, dirs, dist, rays, buried=False):
-    """점마다 rays 개의 광선이 가까운 면에 막히는 정도 (점, 광선). buried: 면의 뒷면을 먼저 만난 광선의 비율도 (다른 닫힌 조각 속에 들어가 있으면 1 에 가까움)"""
+    """점마다 rays 개의 광선이 가까운 면에 막히는 정도 (점, 광선). buried: 밖에서 볼 수 없는 정도도 = 면의 뒷면을 먼저 만난 광선의 비율 (다른 닫힌 조각 속에 들어가 있으면 1 에 가까움). 광선이 하나도 빠져나가지 못하면 (소매 속의 몸판) 1"""
     loc, ri, ti = rt.intersects_location(org, dirs, multiple_hits=False)
     h = np.zeros(len(org), np.float32); h[ri] = np.clip(1 - np.linalg.norm(loc - org[ri], axis=1) / dist, 0, 1) ** .7
     if not buried: return h.reshape(-1, rays)
     k = np.zeros(len(org), np.float32); k[ri] = (rt.mesh.face_normals[ti] * dirs[ri]).sum(1) > 0
-    return h.reshape(-1, rays), k.reshape(-1, rays).mean(1)
+    out = np.ones(len(org), np.float32); out[ri] = 0; return h.reshape(-1, rays), np.maximum(k.reshape(-1, rays).mean(1), out.reshape(-1, rays).mean(1) < .5 / rays)
 
 
 def _calm(m, back, more=None):
-    """이웃 평균으로 얼룩을 없애는 함수를 돌려줌 (같은 자리의 점은 한 값). back: 뒷면을 먼저 만난 광선의 비율. 겹쳐 담은 조각(가벼운 판) 속에 묻힌 점은 밖에 드러난 이웃의 값을 씀 (묻힌 점의 어둠이 겉면으로 번지지 않게)"""
+    """이웃 평균으로 얼룩을 없애는 함수를 돌려줌 (같은 자리의 점은 한 값). back: 밖에서 볼 수 없는 정도. 겹쳐 담은 조각 속에 묻힌 점은 밖에 드러난 이웃의 값을 씀 (묻힌 점의 어둠이 겉면으로 번지지 않게)"""
     f = m.tri(); e = np.unique(np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1), axis=0)
     _, inv = np.unique(np.round(m.v * 20000).astype(np.int64), axis=0, return_inverse=True); inv = inv.reshape(-1); k = inv.max() + 1; cnt = np.bincount(inv, minlength=k)
     e = np.unique(np.sort(inv[e], 1), axis=0); e = e[e[:, 0] != e[:, 1]]; deg = np.bincount(e.ravel(), minlength=k)
 
-    deep = (np.bincount(inv, back, k) / cnt > .35) & (DETAIL < .45); A = np.concatenate([e, e[:, ::-1]])
+    deep = (np.bincount(inv, back, k) / cnt > .35) & bool(getattr(m, 'lat', None)); A = np.concatenate([e, e[:, ::-1]])
 
     def go(ao):
         g = np.bincount(inv, ao, k) / cnt; know = ~deep

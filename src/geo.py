@@ -106,7 +106,7 @@ class Mesh:
         m = Mesh(self.v.copy(), self.q.copy(), self.t.copy(), None if self.uv is None else self.uv.copy(), self.col,
                  self.mat, self.name, None if self.nrm is None else self.nrm.copy(), {k: d.copy() for k, d in self.morph.items()}, self.line)
         m.ao = None if self.ao is None else self.ao.copy()
-        for k in ('tm', 'mats', 'sway', 'ao2', 'ao3', 'neck'):
+        for k in ('tm', 'mats', 'sway', 'ao2', 'ao3', 'neck', 'lat', 'grid'):
             if getattr(self, k, None) is not None:
                 setattr(m, k, getattr(self, k))
         return m
@@ -138,6 +138,7 @@ class Mesh:
         if m.nrm is not None:
             m.nrm = m.nrm * s
         m.q, m.t = m.q[:, BACK], m.t[:, ::-1]
+        if getattr(m, 'lat', None): m.lat = [dict(L, flip=not L['flip']) for L in m.lat]
         return m
 
 
@@ -192,7 +193,7 @@ def grid(P, closed_u=False, closed_v=False, uv=None, **kw):
     if uv is None:
         U, V = np.meshgrid(np.linspace(0, 1, nu), np.linspace(0, 1, nv))
         uv = np.stack([U, V], -1)
-    return Mesh(P.reshape(-1, 3), q, uv=np.asarray(uv).reshape(-1, 2), **kw)
+    m = Mesh(P.reshape(-1, 3), q, uv=np.asarray(uv).reshape(-1, 2), **kw); m.grid = None if closed_u or closed_v else (1, nv, nu); return m      # grid: 격자 크기 (겹, 줄, 칸). lattice.of 가 씀
 
 
 def seam(P):
@@ -252,6 +253,7 @@ def solidify(m, thick, bias=0.0, inner_col=None):
              None if m.uv is None else np.concatenate([m.uv, m.uv]), col, m.mat, m.name,
              line=None if m.line is None else np.concatenate([m.line, m.line]))
     r.morph = {x: np.concatenate([d, d]) for x, d in m.morph.items()}
+    if getattr(m, 'grid', None) and m.grid[0] == 1 and len(m.v) == m.grid[1] * m.grid[2]: r.grid = (2, *m.grid[1:])
     return r
 
 
@@ -264,9 +266,10 @@ def shell(Po, Pi, uv=None, line=None, **kw):
     I = np.arange(k).reshape(nv, nu)
     loop = np.concatenate([I[0, :], I[1:, -1], I[-1, -2::-1], I[-2:0:-1, 0]])
     a, b = loop, np.roll(loop, -1)
-    return Mesh(np.concatenate([m.v, Pi.reshape(-1, 3)]), np.concatenate([m.q, m.q[:, BACK] + k, np.stack([b, a, a + k, b + k], 1)]),
+    r = Mesh(np.concatenate([m.v, Pi.reshape(-1, 3)]), np.concatenate([m.q, m.q[:, BACK] + k, np.stack([b, a, a + k, b + k], 1)]),
                 uv=np.concatenate([m.uv, m.uv]), col=None if m.col is None else np.concatenate([m.col, m.col]), mat=m.mat, name=m.name,
                 line=None if line is None else np.concatenate([np.ravel(line), np.ravel(line)]))
+    r.grid = (2, nv, nu); return r
 
 
 def join(ms, name):

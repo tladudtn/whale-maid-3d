@@ -1,4 +1,4 @@
-# 고래 메이드 3D 모델 (v5.0)
+# 고래 메이드 3D 모델 (v5.1)
 
 ```bash
 ./setup.sh        # 처음 한 번 (빠진 프로그램이 있으면 설치 명령을 알려 줌)
@@ -12,9 +12,9 @@
 
 | 판 | 결과 | 삼각형 |
 |---|---|---|
-| 웹 뷰어 (html + js) | `out/model.html`(파일 하나), `out/site/`(공유용), `out/whale_maid_v4.glb` | 151,038 |
-| MMD | `out/release/whale_maid_v4_MMD.zip` (PMX, 물리, 동작 8개와 이어 붙인 것) | 89,912 |
-| VRChat | `out/release/whale_maid_v4_VRChat.zip` (VRM, FBX, blend, 표정 묶음) | 61,824 |
+| 웹 뷰어 (html + js) | `out/model.html`(파일 하나), `out/site/`(공유용), `out/whale_maid_v4.glb` | 104,094 |
+| MMD | `out/release/whale_maid_v4_MMD.zip` (PMX, 물리, 동작 8개와 이어 붙인 것) | 64,624 |
+| VRChat | `out/release/whale_maid_v4_VRChat.zip` (VRM, FBX, blend, 표정 묶음) | 48,418 |
 
 공개된 뷰어: <https://claude.ai/artifact/2CqEmhtSxe12FAgJVEEMRU>
 
@@ -27,8 +27,8 @@ claude
 
 `CLAUDE.md` 를 알아서 읽습니다. 구조, 좌표, 지금까지 정한 것, 검사 방법이 거기에 있습니다. 첫 말로는 이런 것이 좋습니다.
 
-- `docs/next.md 1-1 진행해줘` (뒷머리 와이어프레임 고르게)
-- `docs/next.md 1-2 진행해줘` (앞머리, 구레나룻, 머리띠를 가닥으로 다시 만들기)
+- `docs/next.md 1 진행하려는데 순서 알려줘` (Unity, MMD 에서 실제로 열어 보기)
+- `앞머리 가운데 가닥을 조금 짧게 해줘` (모양 고치기: 전/후 사진을 만들어 보여 줍니다)
 
 ## 폴더
 
@@ -36,7 +36,7 @@ claude
 |---|---|
 | `src/` | 모델을 만들고 내보내는 파이썬 코드 |
 | `web/` | 뷰어 페이지 (three.js) |
-| `checks/` | 검사 22가지와 v5.0 의 결과(`baseline/`) |
+| `checks/` | 검사 22가지와 v5.1 의 결과(`baseline/`) |
 | `tools/` | 사진, 와이어프레임, 전/후 비교 |
 | `data/` | 원본 삼면도, 동작 프리셋(CC0), 잰 값 |
 | `docs/` | 다음 할 일(`next.md`), 버전 기록(`history.md`) |
