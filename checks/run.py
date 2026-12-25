@@ -1,4 +1,4 @@
-"""검사를 한꺼번에 돌리고 기준(checks/baseline = v5.3 의 결과)과 달라진 줄만 보여 줌. 전체 결과는 build/check/<이름>.txt
+"""검사를 한꺼번에 돌리고 기준(checks/baseline = v5.4 의 결과)과 달라진 줄만 보여 줌. 전체 결과는 build/check/<이름>.txt
 python checks/run.py                모두
 python checks/run.py closed page    고른 것만
 python checks/run.py --save [이름]   지금 결과를 새 기준으로 (모양을 일부러 바꿔 숫자가 달라졌을 때)
@@ -12,6 +12,7 @@ PY = sys.executable; W = 'build/check'; BASE = 'checks/baseline'
 py = lambda s: [PY, *s.split()]
 CHECKS = {                                                   # 이름: (설명, 명령들, 꼭 지켜야 하는 것: 결과에 있어야 하는 글(정규식, 몇 번) 또는 있으면 안 되는 글)
     'closed': ('닫힌 메시', [py('checks/closed.py')], [(r'열린 메시 \[\]', 3)], None),
+    'eyes': ('눈 메시의 칸과 가운데 정렬', [py('checks/eyes.py')], [(r'^눈 격자 기준 안$', 1)], None),
     'valid': ('GLB, VRM 형식', [['node', 'checks/validate.cjs', 'build/whale_maid.vrm', 'out/whale_maid_v4.glb']], [(r'errors 0 ', 2)], None),
     'pmx': ('PMX 형식', [py('checks/pmx_read.py build/pmx/whale_maid.pmx')], [(r'문제 \[\] \| 열린 변 0 홀수 변 0', 1)], None),
     'inside': ('뒤집혀 보이는 면', [py('checks/inside.py')], [], None),

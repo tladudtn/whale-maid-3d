@@ -1,4 +1,4 @@
-# 고래 메이드 3D 모델 (v5.3)
+# 고래 메이드 3D 모델 (v5.4)
 
 ```bash
 ./setup.sh        # 처음 한 번 (빠진 프로그램이 있으면 설치 명령을 알려 줌)
@@ -12,9 +12,9 @@
 
 | 판 | 결과 | 삼각형 |
 |---|---|---|
-| 웹 뷰어 (html + js) | `out/model.html`(파일 하나), `out/site/`(공유용), `out/whale_maid_v4.glb` | 99,948 |
-| MMD | `out/release/whale_maid_v4_MMD.zip` (PMX, 물리, 동작 8개와 이어 붙인 것) | 61,522 |
-| VRChat | `out/release/whale_maid_v4_VRChat.zip` (VRM, FBX, blend, 표정 묶음). PC 성능 등급 Good | 47,238 |
+| 웹 뷰어 (html + js) | `out/model.html`(파일 하나), `out/site/`(공유용), `out/whale_maid_v4.glb` | 99,676 |
+| MMD | `out/release/whale_maid_v4_MMD.zip` (PMX, 물리, 동작 8개와 이어 붙인 것) | 61,602 |
+| VRChat | `out/release/whale_maid_v4_VRChat.zip` (VRM, FBX, blend, 표정 묶음). PC 성능 등급 Good | 46,860 |
 
 공개된 뷰어: <https://claude.ai/artifact/2CqEmhtSxe12FAgJVEEMRU>
 
@@ -36,7 +36,7 @@ claude
 |---|---|
 | `src/` | 모델을 만들고 내보내는 파이썬 코드 |
 | `web/` | 뷰어 페이지 (three.js) |
-| `checks/` | 검사 27가지와 v5.3 의 결과(`baseline/`) |
+| `checks/` | 검사 28가지와 v5.4 의 결과(`baseline/`) |
 | `tools/` | 사진, 와이어프레임, 전/후 비교 |
 | `data/` | 원본 삼면도, 동작 프리셋(CC0), 잰 값 |
 | `docs/` | 아래 표 |

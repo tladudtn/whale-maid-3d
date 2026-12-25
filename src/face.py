@@ -698,12 +698,6 @@ def _s(P):
 
 
 # ---------------------------------------------------------------- 얼굴에 얹는 얇은 닫힌 판
-def strip2d(top, bot, n, k=4):
-    a, b = curve(top, n), curve(bot, n)
-    w = np.linspace(0, 1, k)[:, None, None]
-    return b * (1 - w) + a * w                               # [k, n, 2]
-
-
 LAYER = 0.30                                                 # 눈썹·속눈썹·입선 층의 두께(px)
 
 
@@ -748,33 +742,62 @@ def strip3(P2, off, morphs, col, th=.36, **kw):
     return m
 
 
-def round_plate(rim, c, off, thick, nr, uv, morphs=None, on=on_ball, **kw):
-    """둘레 rim [n, 2] 과 중심 c 로 된 원판 (동심원 고리 + 가운데 삼각형)을 곡면 위에 닫힌 판으로"""
-    n = len(rim); t = np.linspace(1, 0, nr + 1)[:-1]
+per = lambda a, b: a if DETAIL >= .45 else b                 # 눈의 칸 수: (웹과 MMD, VRChat). 지을 때 정하고 더 줄이지 않음 (변을 하나씩 줄이면 칸이 제각각이 됨)
 
-    def pts(rim, c):
-        return np.concatenate([(np.asarray(c) + (rim - c) * k) for k in t] + [np.asarray(c, float)[None]])
-    A = pts(rim, c); N = len(A)
 
-    def two(A, o):
-        return np.concatenate([on(A[:, 0], A[:, 1], o), on(A[:, 0], A[:, 1], o - thick)])
-    q, tr = [], []
-    for r in range(nr - 1):
-        for i in range(n):
-            j = (i + 1) % n; a, b, c_, d = r * n + i, r * n + j, (r + 1) * n + j, (r + 1) * n + i
-            q += [(a, b, c_, d), (d + N, c_ + N, b + N, a + N)]
-    for i in range(n):
-        j = (i + 1) % n; a, b = (nr - 1) * n + i, (nr - 1) * n + j
-        tr += [(a, b, N - 1), (b + N, a + N, 2 * N - 1)]
-        q.append((j, i, i + N, j + N))
-    v = two(A, off)
-    m = Mesh(v, q, tr, uv=np.concatenate([uv(A)] * 2) if uv else None, **kw)
-    if volume(m) < 0:
-        m.flip()
+def dish(p, q, nr):
+    """원판을 사각형 칸으로: 가운데는 가로 p x 세로 q 칸의 네모 격자, 그 둘레는 고리 nr 겹. 변이 넷이 아닌 점은 네모의 네 귀퉁이뿐. 앞쪽 2(p+q) 점이 둘레
+    -> 사각형, 둘레 점의 각도, 점마다 (세로 가운데 줄인지, 가로 가운데 줄인지), 이웃 행렬"""
+    n = 2 * (p + q); at = lambda r, i: r * n + i % n; k = nr * n; I = np.full((p + 1, q + 1), -1)
+    side = [(i, 0) for i in range(p)] + [(p, j) for j in range(q)] + [(p - i, q) for i in range(p)] + [(0, q - j) for j in range(q)]
+    for t, ij in enumerate(side): I[ij] = at(nr, t)          # 네모의 둘레 = 가장 안쪽 고리
+    k += n
+    for i in range(1, p):
+        for j in range(1, q): I[i, j] = k; k += 1
+    Q = [(at(r, i), at(r, i + 1), at(r + 1, i + 1), at(r + 1, i)) for r in range(nr) for i in range(n)] + [(I[i, j], I[i + 1, j], I[i + 1, j + 1], I[i, j + 1]) for i in range(p) for j in range(q)]
+    A = np.zeros((k, k)); mid = np.zeros((k, 2), bool)
+    for f in Q:
+        for x, y in zip(f, f[1:] + f[:1]): A[x, y] = A[y, x] = 1
+    if p % 2 == 0: mid[np.r_[I[p // 2], [at(r, t) for r in range(nr) for t in (p // 2, p + q + p // 2)]].astype(int), 0] = True
+    if q % 2 == 0: mid[np.r_[I[:, q // 2], [at(r, t) for r in range(nr) for t in (p + q // 2, -(q // 2))]].astype(int), 1] = True
+    return np.array(Q), (np.arange(n) + q / 2) * 2 * np.pi / n, mid, np.diag(A.sum(1)) - A
+
+
+def fill(line, net):
+    """dish 의 칸을 닫힌 선 line(촘촘한 점) 안에 펼침. 선의 가로세로 한가운데가 기준: 둘레 점은 거기서 고른 각도로 뻗은 자리, 가운데를 지나는 가로줄과 세로줄은 곧고, 나머지 점은 이웃의 평균 자리"""
+    _, th, mid, L = net; lo, hi = line.min(0), line.max(0); c, h = (lo + hi) / 2, (hi - lo) / 2; u = (line - c) / h; a = np.arctan2(u[:, 1], u[:, 0]); o = np.argsort(a); n = len(th)
+    at = lambda t: np.interp(t, a[o], np.hypot(*u[o].T), period=2 * np.pi)[:, None] * np.stack([np.cos(t), np.sin(t)], 1); r = at(th); d = at(th + np.pi / n) - (r + np.roll(r, -1, 0)) / 2; r = r + (d + np.roll(d, 1, 0)) / 4      # 점 사이를 곧게 이으면 늘 안쪽으로만 깎이므로, 깎이는 양의 절반만큼 바깥에 놓아 안팎으로 나눔 (같은 칸 수로 오차가 절반)
+    X = np.zeros((len(L), 2)); X[:n] = r
+    for k in (0, 1): hold = mid[:, k].copy(); X[hold, k] = 0; hold[:n] = True; X[~hold, k] = np.linalg.solve(L[np.ix_(~hold, ~hold)], -L[np.ix_(~hold, hold)] @ X[hold, k]) if (~hold).any() else 0
+    return c + h * X
+
+
+def disc_plate(A, net, off, thick, uv=None, morphs=None, on=on_ball, **kw):
+    """net(dish) 의 칸으로 된 점 A 를 곡면 위에 닫힌 판으로. morphs: 이름 -> 옮긴 점 또는 (옮긴 점, 그 표정에서의 앞뒤 자리)"""
+    Q, r = net[0], np.arange(len(net[1])); N = len(A); two = lambda A, o: np.concatenate([on(A[:, 0], A[:, 1], o), on(A[:, 0], A[:, 1], o - thick)]); s = np.roll(r, -1); v = two(A, off)
+    m = Mesh(v, np.concatenate([Q, Q[:, BACK] + N, np.stack([s, r, r + N, s + N], 1)]), uv=np.concatenate([uv(A)] * 2) if uv else None, **kw)
+    if volume(m) < 0: m.flip()
     f = unit(on(A[:, 0], A[:, 1], 1.0) - on(A[:, 0], A[:, 1], 0.0)); m.nrm = np.concatenate([f, -f])
-    for k, (r2, c2, *o2) in (morphs or {}).items():          # 세 번째 값이 있으면 그 표정에서의 앞뒤 자리
-        m.morph[k] = two(pts(r2, c2), o2[0] if o2 else off) - v
+    for k, t in (morphs or {}).items(): m.morph[k] = two(*(t if isinstance(t, tuple) else (t, off))) - v
     return m
+
+
+def oval(c, ax, ay): t = np.linspace(0, 2 * np.pi, 240, endpoint=False); return np.asarray(c, float) + np.stack([np.cos(t) * ax, np.sin(t) * ay], 1)
+
+
+def ladder(top, bot, n, k):
+    """두 선 사이의 고른 격자 [k 줄, n 칸막이, 2]. 0 번 줄이 bot. 칸막이는 가운데 줄을 따라 고른 간격으로 서고, 두 선을 되도록 짧고 곧게 가로지름"""
+    N = 260; a, b = curve(top, N), curve(bot, N); D = np.linalg.norm(a[:, None] - b[None], axis=2) + .02; C = np.full((N, N), np.inf); F = np.zeros((N, N), int); C[0, 0] = 0
+    for i in range(N):                                       # 두 선의 점을 차례대로 짝지을 때 가로지르는 길이의 합이 가장 작은 길
+        for j in range(N):
+            if i or j: o = ((C[i - 1, j] + .5 * D[i, j]) if i else np.inf, (C[i, j - 1] + .5 * D[i, j]) if j else np.inf, (C[i - 1, j - 1] + D[i, j]) if i and j else np.inf); F[i, j] = int(np.argmin(o)); C[i, j] = o[F[i, j]]
+    i = j = N - 1; P = [(i, j)]
+    while i or j: f = F[i, j]; i, j = i - (f != 1), j - (f != 0); P.append((i, j))
+    P = np.array(P[::-1], float) / (N - 1); s = np.linspace(0, 1, 600); u = P.sum(1) / 2; P = np.stack([np.interp(s, u, P[:, 0]), np.interp(s, u, P[:, 1])], 1); w = np.hanning(121); w /= w.sum()      # 짝을 부드럽게 폄 (양 끝은 그대로)
+    P = np.stack([np.convolve(np.r_[2 * x[0] - x[60:0:-1], x, 2 * x[-1] - x[-2:-62:-1]], w, 'valid') for x in P.T], 1); P = (P - P[0]) / (P[-1] - P[0]); m = (curve(top, ts=P[:, 0]) + curve(bot, ts=P[:, 1])) / 2; l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(m, axis=0), axis=1))]; at = np.interp(np.linspace(0, 1, n) * l[-1], l, s); G = []
+    for c, q in ((top, P[:, 0]), (bot, P[:, 1])):            # 깎이는 양의 절반만큼 바깥에 놓음 (fill 과 같음). 양 끝은 그대로
+        p, h = curve(c, ts=np.interp(at, s, q)), curve(c, ts=np.interp((at[1:] + at[:-1]) / 2, s, q)); d = h - (p[1:] + p[:-1]) / 2; p[1:-1] += (d[1:] + d[:-1]) / 4; G.append(p)
+    w = np.linspace(0, 1, k)[:, None, None]; return G[1] * (1 - w) + G[0] * w
 
 
 def eye_parts(s):
@@ -786,35 +809,32 @@ def eye_parts(s):
     def put(g, off, morphs, **kw):
         return lay(_mx(g, s), off, morphs={k: ((_mx(t[0], s), t[1]) if isinstance(t, tuple) else _mx(t, s)) for k, t in morphs.items()}, **kw)
     even = lambda p, n: curve(np.concatenate([p, p[:1]]), n + 1)[:-1]
-    # --- 흰자: 눈구멍보다 조금 크게. 가장자리는 눈꺼풀 뒤로 들어감
-    n = res(40, 24)
-    e = _loop(OPEN_TOP, OPEN_BOT, n); rim = e + unit(e - EYE_O) * 4.2
+    # --- 흰자: 눈구멍보다 조금 크게. 가장자리는 눈꺼풀 뒤로 들어감. 칸은 흰자의 한가운데를 기준으로 (눈동자도 제 한가운데를 기준으로)
+    e = _loop(OPEN_TOP, OPEN_BOT, 400); net = dish(6, 4, per(2, 1)); A = fill(e + unit(e - EYE_O) * 4.2, net)
     uv = lambda A: np.stack([(_mx(A, s)[:, 0] - 274) / 54, (A[:, 1] - 240) / 48], -1)
-    out['white'].append(round_plate(_mx(rim, s), _mx(EYE_O, s), 0.0, 1.6, res(6, 4), uv, mat='eye_white', name=f'eye_white_{tag}'))
+    out['white'].append(disc_plate(_mx(A, s), net, 0.0, 1.6, uv, mat='eye_white', name=f'eye_white_{tag}'))
     # --- 눈동자: 위쪽은 눈꺼풀 뒤로 이어짐
-    rim = even(np.array([(305.3, 242.6), (309.8, 243.5)] + IRIS_R + IRIS_L[-2::-1] + [(300.8, 243.5)]), res(40, 24)); c = np.array([305.4, 263.0])
+    net = dish(*per((6, 8, 1), (4, 6, 1))); A = fill(even(np.array([(305.3, 242.6), (309.8, 243.5)] + IRIS_R + IRIS_L[-2::-1] + [(300.8, 243.5)]), 400), net)
     uv = lambda A: np.stack([(_mx(A, s)[:, 0] - 289.5) / 64 + (0 if s < 0 else 0.5), (A[:, 1] - 245) / 38], -1)
-    sm = lambda p: np.array([305.5, 263.5]) + (p - [305.5, 264]) * .76
-    out['iris'].append(round_plate(_mx(rim, s), _mx(c, s), 0.9, .3, res(6, 4), uv, morphs={'surprise': (_mx(sm(rim), s), _mx(sm(c), s)), **({n_ + track.SIDE[tag]: (_mx(np.array([305.5, 263.5]) + (rim - [305.5, 264]) * z_, s), _mx(np.array([305.5, 263.5]) + (c - [305.5, 264]) * z_, s)) for n_, z_ in track.IRIS.items()} if TRACK else {})}, mat='iris', name=f'iris_{tag}'))
+    sm = lambda z: _mx(np.array([305.5, 263.5]) + (A - [305.5, 264]) * z, s)
+    out['iris'].append(disc_plate(_mx(A, s), net, 0.9, .3, uv, morphs={'surprise': sm(.76), **({n_ + track.SIDE[tag]: sm(z_) for n_, z_ in track.IRIS.items()} if TRACK else {})}, mat='iris', name=f'iris_{tag}'))
     # --- 하이라이트 (양쪽 모두 화면 위쪽 가운데)
-    th = np.linspace(0, 2 * np.pi, res(20, 18), endpoint=False)
-    c = np.array([306.1, 253.2]); rim = c + np.stack([np.cos(th) * 3.35, np.sin(th) * 3.85], 1)
-    g2 = lambda p: np.array([305.5, 264]) + (p - [305.5, 264]) * [.9, .86]
-    out['light'].append(round_plate(_mx(rim, s), _mx(c, s), 1.35, .3, 2, None, morphs={'surprise': (_mx(g2(rim), s), _mx(g2(c), s)), 'half': (_mx(rim + [0, 7.5], s), _mx(c + [0, 7.5], s)),
-        **{k: (_mx(c + d + (rim - c) * q, s), _mx(c + d, s)) for k, d, q in (('eye_angry', np.array([0, 5.6]), .86), ('eye_sad', np.array([0, 6.4]), 1.0), ('eye_fun', np.array([0, 1.6]), 1.0), ('eye_wet', np.array([-.4, 3.0]), 1.36))}}, mat='eye_light', name=f'eye_light_{tag}'))
+    dot = lambda k: dish(k, k, 0); c = np.array([306.1, 253.2]); net = dot(per(4, 3)); G = fill(oval(c, 3.35, 3.85), net)
+    out['light'].append(disc_plate(_mx(G, s), net, 1.35, .3, morphs={'surprise': _mx(np.array([305.5, 264]) + (G - [305.5, 264]) * [.9, .86], s), 'half': _mx(G + [0, 7.5], s),
+        **{k: _mx(c + d + (G - c) * q, s) for k, d, q in (('eye_angry', np.array([0, 5.6]), .86), ('eye_sad', np.array([0, 6.4]), 1.0), ('eye_fun', np.array([0, 1.6]), 1.0), ('eye_wet', np.array([-.4, 3.0]), 1.36))}}, mat='eye_light', name=f'eye_light_{tag}'))
     # 눈물이 고인 눈의 반짝임 둘: 평소에는 아주 작게 흰자 속에 숨어 있음
-    for i, (cx, cy, ax, ay) in enumerate(((299.6, 270.6, 3.5, 2.7), (312.2, 266.6, 1.7, 1.7))):
-        c1 = np.array([cx, cy]); r1 = np.stack([np.cos(th) * ax, np.sin(th) * ay], 1)
-        out['light'].append(round_plate(_mx(c1 + r1 * .05, s), _mx(c1, s), -.8, .2, 2, None, morphs={'eye_wet': (_mx(c1 + r1, s), _mx(c1, s), 1.35)}, mat='eye_light', name=f'eye_wet{i}_{tag}'))
+    for i, (cx, cy, ax, ay, k) in enumerate(((299.6, 270.6, 3.5, 2.7, per(4, 3)), (312.2, 266.6, 1.7, 1.7, per(3, 2)))):
+        c1 = np.array([cx, cy]); net = dot(k); G = fill(oval(c1, ax, ay), net)
+        out['light'].append(disc_plate(_mx(c1 + (G - c1) * .05, s), net, -.8, .2, morphs={'eye_wet': (_mx(G, s), 1.35)}, mat='eye_light', name=f'eye_wet{i}_{tag}'))
 
     # --- 속눈썹: 눈꺼풀 가장자리에 붙어 앞으로 뻗은 굵은 윗선 + 바깥 아래로 꺾인 가닥 + 짧은 가닥 둘
     dark, brown = rgb('#15100f'), rgb('#5c2620')
-    nl = res(40, 24)
-    S = strip2d(LASH_TOP, LASH_BOT, nl, 5)
+    nl, K = per(24, 16), 4                               # 칸막이 수, 폭 쪽 줄 수 (칸이 네모에 가깝게)
+    S = ladder(LASH_TOP, LASH_BOT, nl, K); rows = np.linspace(0, 4, K)
     ts = np.linspace(0, 1, nl)
     half = 2.45 * np.sin(np.pi * np.clip(ts, 0, 1)) ** 0.62 + 0.06
 
-    def along(c, th, ts_=ts, k=5):
+    def along(c, th, ts_=ts, k=K):
         p = curve(c, ts=ts_)
         t = unit(np.gradient(p, axis=0))
         nrm = np.stack([t[:, 1], -t[:, 0]], 1)
@@ -825,8 +845,9 @@ def eye_parts(s):
     # 맨 앞줄은 눈알 쪽으로 접혀 들어가 아래에서 봐도 눈꺼풀 두께가 드러나지 않음
     ends = np.sin(np.pi * np.clip(ts, 0, 1)) ** .7
     tuck = lambda g: np.concatenate([g[:1] - np.stack([0 * ts, .25 * ends], -1)[None], g], 0)
-    jut = np.array([0, .8, 1.7, 2.6, 3.5, 4.3])[:, None] * (.22 + .78 * ends)[None] + .3; jut[0] = .5 - 3.6 * ends
-    flat = np.array([.5, .8, 1.5, 2.2, 2.9, 3.4])[:, None] * (.35 + .65 * ends)[None]
+    high = lambda a, *b: np.r_[a, np.interp(rows, range(5), b)][:, None]      # 줄마다 뜬 높이: 접힌 줄, 그 뒤로 아래 -> 위
+    jut = high(0, .8, 1.7, 2.6, 3.5, 4.3) * (.22 + .78 * ends)[None] + .3; jut[0] = .4 - 3.5 * ends      # 접힌 줄은 양 끝에서도 다음 줄(.476)보다 낮게. 높으면 끝에서 앞뒤 면이 꼬여 뒤집혀 보임
+    flat = high(.5, .8, 1.5, 2.2, 2.9, 3.4) * (.35 + .65 * ends)[None]
     up = S.copy(); up[..., 1] -= 3.2 * np.sin(np.pi * ts) ** 0.8
     drop = S.copy(); drop[..., 1] += lid_drop(S[..., 0])
     mix = np.clip(smooth(281, 272, S[..., 0]) * 0.75 + smooth(315, 323, S[..., 0]) * 0.8, 0, 1); mix = np.concatenate([mix[:1], mix], 0)
@@ -834,39 +855,40 @@ def eye_parts(s):
     slide = lambda G, nm, k=1.0: np.stack([G[..., 0], G[..., 1] + k * lid_shift(nm, G[..., 0])], -1)
     st.update({nm: (tuck(slide(S, t_)), jut) for nm, t_ in lid_names(tag)})
     out['lash'].append(strip3(_mx(tuck(S), s), jut, {k: (_mx(g, s), o) for k, (g, o) in st.items()}, lerp(dark, brown, mix[..., None]), mat='lash', name=f'lash_upper_{tag}'))
-    W2 = strip2d(WEDGE_OUT, WEDGE_IN, 12, 4)
-    t2 = np.linspace(0, 1, 12)
-    flick = lambda a, b, th: along([a, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.5), b], th * (1 - t2) + 0.05, t2, 4)
+    # 갈라져 나오는 가닥의 뿌리는 굵은 선 바로 뒤에 숨김 (두 격자가 서로 뚫고 엇갈리지 않게)
+    fine = [curve(r_, 200) for r_ in np.stack([S[..., 0], S[..., 1], jut[1:]], -1)]; fine = np.concatenate([fine[i] * (1 - w) + fine[i + 1] * w for i in range(K - 1) for w in np.linspace(0, 1, 9)])
+    under = lambda G: fine[np.linalg.norm(G[..., None, :] - fine[:, :2], axis=-1).argmin(-1), 2] - .5      # 점마다 굵은 선의 가장 가까운 곳보다 조금 낮은 높이
+    nw = per(8, 6); W2 = ladder(WEDGE_OUT, WEDGE_IN, nw, 3); t2 = np.linspace(0, 1, nw)
+    flick = lambda a, b, th: along([a, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.5), b], th * (1 - t2) + 0.05, t2, 3)
     sh = flick((276.5, 264.6), (269.0, 267.4), 1.5)
     gl = flick((275.5, 264.8), (268.2, 266.0), 1.4)
     dn = W2.copy(); dn[..., 1] += 0.8
     mix = smooth(256, 262, W2[..., 1])
-    ow = np.array([1.3, 1.3, 1.3, 1.3])[:, None] * (1 - .3 * t2)[None]
+    ow = lerp(np.clip(under(W2), .3, 1.3), 1.3 * (1 - .3 * t2)[None], smooth(.12, .5, t2)[None])
     out['lash'].append(put(W2, ow, side(blink=(sh, 1.9), happy=(gl, 1.9), surprise=(dn, ow), half=(W2 + [0, .5], ow), **{nm: (slide(W2, t_), ow) for nm, t_ in lid_names(tag)}), col=lerp(dark, brown, mix[..., None]), on=ahead, mat='lash', name=f'lash_outer_{tag}'))
     for i, (a, b) in enumerate(SPIKES):
-        G = strip2d(a, b, 6, 3)
-        t3 = np.linspace(0, 1, 6)
+        ns = per(5, 4); G = ladder(a, b, ns, 2); t3 = np.linspace(0, 1, ns)
         if i == 0:
             s1, s2 = ((283.5, 268.6), (277.6, 270.6)), ((281.5, 259.6), (275.0, 257.4))
         else:
             s1, s2 = ((317.5, 268.3), (321.5, 268.8)), ((318.0, 261.5), (322.4, 262.0))
-        mk = lambda pq: along([pq[0], ((pq[0][0] + pq[1][0]) / 2, (pq[0][1] + pq[1][1]) / 2), pq[1]], 0.75 * (1 - t3) + 0.04, t3, 3)
+        mk = lambda pq: along([pq[0], ((pq[0][0] + pq[1][0]) / 2, (pq[0][1] + pq[1][1]) / 2), pq[1]], 0.75 * (1 - t3) + 0.04, t3, 2)
         u2 = G.copy(); u2[..., 1] -= 2.0
         d2 = G.copy(); d2[..., 1] += lid_drop(G[..., 0])
-        so = np.interp(G[..., 0], S[-1, ::-1, 0], jut[-1, ::-1]) + .5 * t3[None]      # 굵은 선의 윗가장자리 높이에서 갈라져 나감
+        so = under(G) + smooth(0, 1, t3)[None]               # 굵은 선의 윗가장자리 뒤에서 갈라져 나감
         out['lash'].append(put(G, so, side(blink=(mk(s1), 2.4), happy=(mk(s2), 2.4), surprise=(u2, so), half=(d2, so), **{nm: (slide(G, t_), so) for nm, t_ in lid_names(tag)}), col=np.repeat(dark[None], G.shape[0] * G.shape[1], 0), on=ahead, mat='lash', name=f'lash_tip{i}_{tag}'))
     # 쌍꺼풀 선
-    tc = np.linspace(0, 1, 20)
-    C = along(CREASE, 0.52 * np.sin(np.pi * np.clip(tc, 0.02, 0.98)) ** 0.7 + 0.04, tc, 3)
+    tc = np.linspace(0, 1, per(10, 7))
+    C = along(CREASE, 0.52 * np.sin(np.pi * np.clip(tc, 0.02, 0.98)) ** 0.7 + 0.04, tc, 2)
     cr = lambda y: np.stack([C[..., 0] - 3, C[..., 1] + y], -1)
     out['lash'].append(put(C, 0.6 if DETAIL >= .5 else 1.5, side(blink=cr(9), happy=cr(5.5), surprise=cr(-3.2), half=cr(5.5), eye_angry=slide(C, 'eye_angry', .75), eye_sad=slide(C, 'eye_sad', .8), eye_fun=slide(C, 'eye_fun', .7), **{nm: slide(C, t_, .7) for nm, t_ in lid_names(tag)[len(LIDS):]}), col=np.repeat(rgb('#d6a49c')[None], C.shape[0] * C.shape[1], 0), mat='line_soft', name=f'crease_{tag}'))
 
     # --- 눈썹
-    tb = np.linspace(0, 1, 26)
+    tb = np.linspace(0, 1, per(16, 12))
     th = 0.66 * np.sin(np.pi * np.clip(tb * 0.96 + 0.02, 0, 1)) ** 0.55 + 0.08
-    Bz = along(BROW, th, tb, 3)
+    Bz = along(BROW, th, tb, 2)
     mv = lambda dy_, tilt=0.0: np.stack([Bz[..., 0], Bz[..., 1] + dy_ + tilt * (Bz[..., 0] - 300) / 20], -1)
-    out['brow'].append(put(Bz, 1.1, side(blink=mv(1.6), happy=mv(-2.6), surprise=mv(-6.0), half=mv(1.2), brow_angry=along(BROW_ANGRY, th * 1.55, tb, 3), brow_sad=along(BROW_SAD, th * 1.35, tb, 3), brow_up=mv(-5.5), brow_down=mv(4.2), **({n_ + track.SIDE[tag]: track.brow(n_, Bz) for n_ in track.BROWS} if TRACK else {})), col=np.repeat(rgb('#3b4680')[None], Bz.shape[0] * Bz.shape[1], 0), mat='brow', name=f'brow_{tag}'))
+    out['brow'].append(put(Bz, 1.1, side(blink=mv(1.6), happy=mv(-2.6), surprise=mv(-6.0), half=mv(1.2), brow_angry=along(BROW_ANGRY, th * 1.55, tb, 2), brow_sad=along(BROW_SAD, th * 1.35, tb, 2), brow_up=mv(-5.5), brow_down=mv(4.2), **({n_ + track.SIDE[tag]: track.brow(n_, Bz) for n_ in track.BROWS} if TRACK else {})), col=np.repeat(rgb('#3b4680')[None], Bz.shape[0] * Bz.shape[1], 0), mat='brow', name=f'brow_{tag}'))
     return out
 
 
@@ -936,4 +958,5 @@ def build():
         out['iris'].append(join(e['iris'] + e['light'], 'iris_' + t))
         out['lash'].append(join(e['lash'], 'eyelash_' + t))
         out['brow'].append(join(e['brow'], 'eyebrow_' + t))
+        for k in ('eye_white', 'iris', 'lash', 'brow'): out[k][-1].asis = True      # 칸 수를 여기서 정했으므로 더 줄이지 않음
     return out

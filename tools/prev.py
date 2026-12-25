@@ -14,13 +14,13 @@ MAKE = {**{k: (lambda k=k: front()[k]) for k in ('bangC', 'bangL', 'bangR', 'sid
 if __name__ == '__main__':
     a = [x for x in sys.argv[1:] if not x.startswith('-')]; ids = a[0].split(',') if a else []; t = time.time()
     if not ids or set(ids) - set(MAKE): raise SystemExit('파츠 이름: ' + ' '.join(MAKE))
-    P = pickle.load(open('build/parts.pkl', 'rb'))
-    for p in P:
+    P, R = (pickle.load(open(f'build/{f}.pkl', 'rb')) for f in ('parts', 'parts_raw'))      # 뼈 무게는 정밀 모델에서 정함 (줄인 모델에는 옷의 격자 정보가 없음). 얼굴은 머리뼈만 따라가므로 저만 있으면 됨
+    for p in R:
         if p['id'] in ids:
             M = MAKE[p['id']](); p['meshes'] = [m if p['cat'] == '얼굴' or getattr(m, 'lat', None) else solid.tidy_ok(m, .0012) for m in M]
             for m in p['meshes']: m.nrm = normals(m) if m.nrm is None else m.nrm
             print(p['id'], f"{sum(len(m.tri()) for m in p['meshes']):,}", '삼각형', round(time.time() - t, 1), '초', flush=True)
-    K = rig.Skin(); K.bind(P); build.shade(P, K, rays=48, only=set(ids)); MT = mats.table()
+    new = {p['id']: p for p in R if p['id'] in ids}; K = rig.Skin(); K.bind(list(new.values()) if set(ids) <= set(slim.FACE) else R); P = [new.get(p['id'], p) for p in P]; build.shade(P, K, rays=48, only=set(ids)); MT = mats.table()
     q, _ = glb.export(P, MT, 'preview', quant=True); open('build/prev.glb', 'wb').write(q); pickle.dump(P, open('build/prev.pkl', 'wb'))
     if '--slim' in sys.argv:
         PO = np.load('data/slim_pose.npy').astype(float)
