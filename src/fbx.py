@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image
 
 import human
+import lean
 import rig
 from geo import *
 
@@ -18,16 +19,21 @@ CLIP = {'idle': 'Idle', 'walk': 'Walk', 'run': 'Run', 'turn': 'Turn', 'wave': 'W
 
 
 def motions(ao, K, tracks, soft=True):
-    """움직임 표 -> Blender 액션 (뼈마다 회전 열쇠, 골반은 자리도). soft: 머리카락·치마·꼬리의 흔들림까지 넣음"""
+    """움직임 표 -> Blender 액션 (뼈마다 회전 열쇠, 골반은 자리도). soft: 머리카락·치마·꼬리의 흔들림까지 넣음. 표는 원래 뼈대(F)의 것이라, 회전을 모두 구한 뒤 줄인 뼈대(K)의 뼈로 옮김"""
     from scipy.spatial.transform import Rotation as Ro
-    Zm = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float); MT = rig.pose(K, rig.arm_pose(K, 0))[:, :3, :3]; par = [-1 if b.parent is None else K.id[b.parent] for b in K.bones]; out = []
+    Zm = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float); F = rig.Skin(); MT = rig.pose(F, rig.arm_pose(F, 0))[:, :3, :3]; up = [-1 if b.parent is None else F.id[b.parent] for b in F.bones]; par = [-1 if b.parent is None else K.id[b.parent] for b in K.bones]; src = lean.source(); out = []
     B = {b.name: np.array(b.matrix_local.to_3x3()) for b in ao.data.bones}
+
+    def mean(W):
+        """회전 여럿의 평균 [장면, 뼈, 3, 3] -> [장면, 3, 3]"""
+        q = Ro.from_matrix(W.reshape(-1, 3, 3)).as_quat().reshape(*W.shape[:2], 4); q = q * np.where((q * q[:, :1]).sum(-1, keepdims=True) < 0, -1, 1); return Ro.from_quat(q.sum(1)).as_matrix()
     ao.animation_data_create()
     for name, c in tracks.items():
-        n = c['n'] + 1; W = np.tile(np.eye(3), (n, len(K.bones), 1, 1)); at = {b: i for i, b in enumerate(c['bones'])}; loop = lambda x: np.concatenate([x, x[:1]])
-        for i, b in enumerate(K.bones):                      # 월드 회전 -> T 자세 기준
-            r = Ro.from_quat(loop(c['q'][:, at[b.name]])).as_matrix() if b.name in at else np.tile(np.eye(3), (n, 1, 1)); W[:, i] = r if par[i] < 0 else W[:, par[i]] @ r
-        D = W @ MT.transpose(0, 2, 1)[None]
+        n = c['n'] + 1; W = np.tile(np.eye(3), (n, len(F.bones), 1, 1)); at = {b: i for i, b in enumerate(c['bones'])}; loop = lambda x: np.concatenate([x, x[:1]])
+        for i, b in enumerate(F.bones):                      # 월드 회전 -> T 자세 기준
+            r = Ro.from_quat(loop(c['q'][:, at[b.name]])).as_matrix() if b.name in at else np.tile(np.eye(3), (n, 1, 1)); W[:, i] = r if up[i] < 0 else W[:, up[i]] @ r
+        W = W @ MT.transpose(0, 2, 1)[None]; D = np.zeros((n, len(K.bones), 3, 3))
+        for i, b in enumerate(K.bones): D[:, i] = mean(W[:, [F.id[x] for x in src[b.name]]]) if b.name in src else W[:, F.id[b.name]] if b.name in F.id else D[:, par[i]]
         act = bpy.data.actions.new(CLIP[name]); act.use_fake_user = True; slot = act.slots.new(id_type='OBJECT', name='Armature'); bag = act.layers.new('Layer').strips.new(type='KEYFRAME').channelbag(slot, ensure=True); fr = np.arange(n, dtype=np.float32) + 1
 
         def curve(path, i, v):
@@ -35,7 +41,7 @@ def motions(ao, K, tracks, soft=True):
             f = bag.fcurves.new(path, index=i); f.keyframe_points.add(len(k)); f.keyframe_points.foreach_set('co', np.stack([fr[k], v[k].astype(np.float32)], 1).ravel()); f.keyframe_points.foreach_set('interpolation', np.full(len(k), 1, np.int32)); f.update()
         for i, b in enumerate(K.bones):
             hb = human.bone_name(b.name)
-            if b.name == 'root' or (not soft and b.kind not in ('body', 'eye')): continue
+            if b.name == 'root' or b.kind in ('root', 'end') or (not soft and b.kind not in ('body', 'eye')): continue
             r = D[:, i] if par[i] < 0 else D[:, par[i]].transpose(0, 2, 1) @ D[:, i]; q = Ro.from_matrix(B[hb].T @ (Zm @ r @ Zm.T) @ B[hb]).as_quat()
             for k in range(1, n):
                 if q[k] @ q[k - 1] < 0: q[k] *= -1
@@ -54,7 +60,7 @@ def build(C, img, outdir, credit):
     os.makedirs(outdir + '/textures', exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
-    K = rig.Skin(); ME, head, tail = human.meshes(C, K); k = human.KV
+    K = rig.Skin(); ME, head, tail = human.meshes(C, K); head, tail = lean.skeleton(K, ME, head, tail); k = human.KV
     H_, T_ = Z(head) * k, Z(tail) * k
     arm = bpy.data.armatures.new('Armature'); ao = bpy.data.objects.new('Armature', arm); sc.collection.objects.link(ao)
     bpy.context.view_layer.objects.active = ao; ao.select_set(True); bpy.ops.object.mode_set(mode='EDIT')

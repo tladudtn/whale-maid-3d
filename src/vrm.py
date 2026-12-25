@@ -10,9 +10,8 @@ from PIL import Image
 
 import atlas
 import human
-import body
+import lean
 import mats
-import outfit
 import rig
 from geo import *
 
@@ -28,7 +27,7 @@ def png(a, size=None):
 
 def write(C, img, credit, thumb=None):
     K = rig.Skin()
-    ME, head, tail = human.meshes(C, K)
+    ME, head, tail = human.meshes(C, K); head, tail = lean.skeleton(K, ME, head, tail)
     k = human.KV
     B = bytearray(); views, acc, images, textures = [], [], [], []
 
@@ -67,12 +66,9 @@ def write(C, img, credit, thumb=None):
         if b.parent is not None:
             nodes[K.id[b.parent]].setdefault('children', []).append(i)
     ib = np.tile(np.eye(4), (len(K.bones), 1, 1)); ib[:, :3, 3] = -pos
-    # 옆머리와 허리 리본의 끝을 알려 주는 뼈: 없으면 흔들림 계산이 끝을 7cm 앞의 가상 자리로 보아 옷에 파묻힘
-    tip = lambda n: rig.W3(K.bones[K.id[n]].tail)
-    for n, q in [('strand3.L', rig.W3(np.array([54, 417, 789.]))), ('strand3.R', rig.W3(np.array([-54, 417, 789.])))] + [(b + s, tip(b + s)) for b in ('bow3', 'bowl') if b + '.L' in K.id for s in ('.L', '.R')]:
-        i = K.id[n]; nodes[i].setdefault('children', []).append(len(nodes)); nodes.append(dict(name=human.bone_name(n) + '_end', translation=[float(x) for x in q * R180 * k - pos[i]], rotation=[0, 0, 0, 1], scale=[1, 1, 1]))
     first = len(nodes)
-    skin = dict(joints=list(range(len(K.bones))), skeleton=0, inverseBindMatrices=add(ib.transpose(0, 2, 1).astype(np.float32).reshape(-1, 16), 'MAT4', 5126))
+    J = [i for i, b in enumerate(K.bones) if b.kind != 'end']      # 끝 뼈는 무게가 없으니 스킨에 넣지 않음
+    skin = dict(joints=J, skeleton=0, inverseBindMatrices=add(ib[J].transpose(0, 2, 1).astype(np.float32).reshape(-1, 16), 'MAT4', 5126))
     # ---- 재질
     MT = mats.table()
     SH = dict(face=(-.80, .94, .0), body=(-.55, .94, 1), hair=(-1.0, .95, 1), cloth=(-.50, .94, 1), eyes=(-1, 1, 0))      # 머리는 그려 넣은 그늘만 (뒤통수에 얼룩이 지지 않게)
@@ -116,37 +112,13 @@ def write(C, img, credit, thumb=None):
     hb = [dict(bone=lc(h), node=nid[n], useDefaultValues=True) for n, h in human.HUMAN.items()]
     fm, keys = where['Face']
     groups = [dict(name=n, presetName=p, isBinary=False, binds=[dict(mesh=fm, index=keys.index(q), weight=round(100 * w, 1)) for q, w in mix.items()], materialValues=[]) for n, p, mix in human.PRESET + human.PERFECT]
-    # ---- 흔들림
-    u = lambda x, y, d: rig.W3(np.array([x, y, d], float)) * R180 * k
-    cg = []
-
-    def coll(bone, pts):
-        """pts: [(원본 px 자리, 반지름 px)]. VRM 0.x 는 z 부호가 반대"""
-        o = []
-        for p, r in pts:
-            q = (p if len(p) == 3 and isinstance(p, np.ndarray) and p.dtype == float and abs(p).max() < 5 else u(*p)) - pos[nid[bone]]
-            o.append(dict(offset=dict(x=float(q[0]), y=float(q[1]), z=float(-q[2])), radius=float(r * rig.SXY * k)))
-        cg.append(dict(node=nid[bone], colliders=o)); return len(cg) - 1
-    seg = lambda a, b, n: [pos[nid[a]] + (pos[nid[b]] - pos[nid[a]]) * t for t in np.linspace(0, 1, n)]
-    H_ = coll('head', [((0, 230, 862), 84)]); T_ = coll('chest', [((0, 400, 848), 46), ((0, 446, 848), 46)]); W_ = coll('spine', [((0, 500, 848), 48), ((0, 545, 848), 48), ((0, 516, 912), 40)])      # 마지막은 허리 리본
-    F_ = coll('chest', [((0, 405, 862), 85), ((-72, 405, 912), 100), ((72, 405, 912), 100)])      # 가슴 앞 옷 (옆머리용)
-    # 허리 리본의 늘어진 꼬리가 치마에 얹히게, 마디 끝마다 바로 밑의 치마 뼈에 둥근 받침을 닮. 고리 밑의 받침은 치마가 많이 올라올 때만 닿음
-    def prop(n, bones, r=40, hit=8, slack=1.0):
-        q = tip(n); a, t = np.meshgrid(np.radians(np.linspace(120, 240, 121)), np.linspace(.05, 1, 100)); g = outfit.skirt_pos(a, t).reshape(-1, 3); o = unit(q - g[np.linalg.norm(g - q, axis=1).argmin()]); c = np.ravel(rig.px((q - o * (r + hit + slack) * rig.SXY)[None])); return [coll(b, [(tuple(c), r)]) for b in bones]
-    RB = [prop(f'bow{i}{s}', b + ['skirt5_' + x for x in y]) for s in ('.L', '.R') for i, b, y in ((1, ['skirt4_1' + s], '1'), (2, ['skirt4_2' + s], '2'), (3, ['skirt4_2' + s], '2'))] if 'bow0' in K.id else []; RL = [prop('bowl' + s, ['skirt4_1' + s], slack=6) for s in ('.L', '.R')] if RB else []
-    B_ = [coll(f'bow{i}{s}', [((x * g, y, d), 40)]) for s, g in (('.L', 1), ('.R', -1)) for i, x, y, d in ((1, 25, 560, 935), (3, 45, 592, 962))] if RB else []      # 허리 리본의 꼬리 (뒷머리용)
-    A_ = [coll('arm' + s, [(p, 24) for p in seg('arm' + s, 'elbow' + s, 3)]) for s in ('.L', '.R')]
-    G_ = [coll('leg' + s, [(p, 37) for p in seg('leg' + s, 'knee' + s, 5)[1:]]) for s in ('.L', '.R')] + [coll('knee' + s, [(p, 29) for p in seg('knee' + s, 'foot' + s, 4)[1:3]]) for s in ('.L', '.R')]
-    Q_ = [coll(f'tail{i}', [(p, .9 * float(body.TAIL_R(rig.TAIL_F[i - 1] + (rig.TAIL_F[i] - rig.TAIL_F[i - 1]) * t)))]) for i in (1, 2, 3) for t, p in [(.5, seg(f'tail{i}', f'tail{i + 1}', 3)[1])]]      # 치마가 꼬리에 밀려나게
-    LR = ('.L', '.R')
-
-    def spring(c, roots, stiff, grav, drag, rad, cs):
-        return dict(comment=c, stiffiness=stiff, gravityPower=grav, gravityDir=dict(x=0, y=-1, z=0), dragForce=drag, center=-1, hitRadius=float(rad * rig.SXY * k), bones=[nid[r] for r in roots], colliderGroups=cs)
-    cloth = [spring('치마', [f'skirt{i}_1{s}' for i in (1, 2, 3, 4) for s in LR] + ['skirt5_1'], 1.5, .01, .5, 6, G_ + Q_)]      # 치마 -> 허리 리본 -> 머리카락 차례로 (앞의 것에 밀려남)
-    if RB: cloth += [spring('허리 리본 꼬리', ['bow1' + s for s in LR], 2.0, .10, .5, 8, sum(RB, [])), spring('허리 리본 고리', ['bowl' + s for s in LR], 4.0, 0, .5, 8, sum(RL, []))]
-    sec = dict(boneGroups=[*cloth, spring('뒷머리 가운데', ['hair0_1'], 4.0, .02, .55, 9, [H_, T_, W_, *B_]), spring('뒷머리 안쪽', ['hair1_1' + s for s in LR], 4.0, .02, .52, 9, [H_, T_, W_, *B_]), spring('뒷머리', [f'hair{i}_1{s}' for i in (2, 3) for s in LR], 3.6, .02, .46, 9, [H_, T_, W_]), spring('옆머리', ['strand1' + s for s in LR], 4.0, 0, .48, 6, [T_, F_]),
-                           spring('바보털', ['ahoge1'], 3.4, 0, .45, 2, []), spring('귀', ['ear' + s for s in LR], 2.2, 0, .45, 2, []),
-                           spring('꼬리', ['tail1'], 1.1, 0, .36, 4, [])], colliderGroups=cg)
+    # ---- 흔들림 (뼈와 충돌 공은 lean.py 에서 정함). VRM 0.x 는 충돌 공 자리의 z 부호가 반대
+    BL, at = lean.balls(), {}; cg = []; LS = [q for q in lean.SPRINGS if q[1] in nid]
+    for n in dict.fromkeys(n for q in LS for n in q[6]):
+        bone, p, r = BL[n]; q = rig.W3(np.array(p, float)) * R180 * k - pos[nid[bone]]; at[n] = len(cg)
+        cg.append(dict(node=nid[bone], colliders=[dict(offset=dict(x=float(q[0]), y=float(q[1]), z=float(-q[2])), radius=float(r * rig.SXY * k))]))
+    sec = dict(boneGroups=[dict(comment=n, stiffiness=st, gravityPower=gr, gravityDir=dict(x=0, y=-1, z=0), dragForce=dr, center=-1, hitRadius=float(rad * rig.SXY * k), bones=[nid[root]], colliderGroups=[at[c] for c in cs])
+                           for n, root, st, gr, dr, rad, cs in LS], colliderGroups=cg)
     curve = lambda y: dict(curve=[0, 0, 0, 1, 1, 1, 1, 0], xRange=45, yRange=y)
     ext = dict(exporterVersion='whale-maid builder', specVersion='0.0',
                meta=dict(title='고래 메이드 (Whale Maid)', version='4.0', author='원작 上善无形 / 메이드 디자인 ZipZipPipe / 3D 모델링 Claude', contactInformation='', reference='上善无形 OC 「溟月」, maid design by ZipZipPipe', texture=-1, allowedUserName='Everyone', violentUssageName='Disallow', sexualUssageName='Disallow',
@@ -163,7 +135,7 @@ def write(C, img, credit, thumb=None):
     g['buffers'] = [dict(byteLength=len(B))]
     j = json.dumps(g, ensure_ascii=False, separators=(',', ':')).encode(); j += b' ' * (-len(j) % 4)
     d = struct.pack('<III', 0x46546C67, 2, 28 + len(j) + len(B)) + struct.pack('<II', len(j), 0x4E4F534A) + j + struct.pack('<II', len(B), 0x004E4942) + bytes(B)
-    print(f'VRM 면 {tris:,} 메시 {len(meshes)} 재질 {len(materials)} 뼈 {len(K.bones)} 표정 {len(groups)} 크기 {len(d) / 1e6:.1f}MB')
+    print(f'VRM 면 {tris:,} 메시 {len(meshes)} 재질 {len(materials)} 뼈 {len(K.bones)} 흔들림 {len(LS)} 충돌 공 {len(cg)} 표정 {len(groups)} 크기 {len(d) / 1e6:.1f}MB')
     return d
 
 

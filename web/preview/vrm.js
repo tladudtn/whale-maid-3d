@@ -20,22 +20,44 @@ window.shot = ({ dir = [0, 0, 1], center = [0, .6, 0], height = 1.38, w = 600, h
   r.setSize(w, h, false); const f = 14, c = new THREE.Vector3(...center), d = new THREE.Vector3(...dir).normalize();
   const cam = new THREE.PerspectiveCamera(f, w / h, .1, 100); cam.position.copy(c).addScaledVector(d, height / 2 / Math.tan(f * Math.PI / 360)); cam.lookAt(c); r.render(scene, cam); return r.domElement.toDataURL('image/png');
 };
+// 시험 동작의 t 초 자세. VRM 0.x 는 -Z 를 봐서 x, z 축 회전의 방향이 반대라, 앞으로 숙이기·다리 앞으로 들기가 + 가 되게 부호를 맞춤
+window.act = (clip, t, len) => {
+  const H = vrm.humanoid, N = (k) => H.getNormalizedBoneNode(k).rotation, g = vrm.meta.metaVersion === '1' ? 1 : -1, s = Math.sin(t * 7), up = (x) => Math.max(0, x), ez = (x) => x * x * (3 - 2 * x);
+  const bend = (k, a) => { N(k).x = a * g; }, leg = (q, hip, knee) => { N(q + 'UpperLeg').x = -hip * g; N(q + 'LowerLeg').x = knee * g; };
+  N('leftUpperArm').z = -1.2 * g; N('rightUpperArm').z = 1.2 * g;
+  if (clip === 'twist') { N('hips').y = .55 * s; bend('spine', .25 * Math.sin(t * 5)); }
+  if (clip === 'legs') { leg('left', up(s), .9 * up(s)); leg('right', up(-s), .9 * up(-s)); }
+  if (clip === 'bow') { const a = up(Math.sin(t * 3)); bend('hips', .35 * a); bend('spine', .35 * a); bend('chest', .15 * a); leg('left', .35 * a, 0); leg('right', .35 * a, 0); }
+  if (clip === 'back') { const a = up(Math.sin(t * 3)); bend('hips', -.15 * a); bend('spine', -.25 * a); bend('head', -.25 * a); leg('left', -.15 * a, 0); leg('right', -.15 * a, 0); }
+  if (clip === 'walk') { const a = Math.sin(t * 6), c = Math.cos(t * 6); leg('left', .55 * a, .15 + .7 * up(c)); leg('right', -.55 * a, .15 + .7 * up(-c)); N('hips').y = -.10 * a; N('spine').y = .14 * a; }
+  if (clip === 'sit') { const e = ez(Math.min(1, t / .8, Math.max(0, (len - t) / .6))); leg('left', 1.45 * e, 1.40 * e); leg('right', 1.45 * e, 1.40 * e); bend('spine', .08 * e); }
+  if (clip === 'spin') vrm.scene.rotation.y = vrm.scene.userData.y0 + 2 * Math.PI * ez(Math.min(1, t % 1.5));
+};
+window.begin = () => { const root = vrm.scene; root.userData.y0 ??= root.rotation.y; root.rotation.y = root.userData.y0; vrm.humanoid.resetNormalizedPose(); window.act('stand', 0, 1); vrm.update(1 / 60); vrm.springBoneManager.reset(); for (let i = 0; i < 40; i++) vrm.update(1 / 60); };
+// 동작을 sec 초까지 돌린 자세 (사진용). 돌고 있어도 카메라가 몸을 따라가게 돌아간 각도를 돌려줌
+window.play = (clip, sec, len = 1e9) => { window.begin(); for (let i = 0; i < Math.round(sec * 60); i++) { window.act(clip, i / 60, len); vrm.update(1 / 60); } return vrm.scene.rotation.y - vrm.scene.userData.y0; };
+// 흔들리는 뼈를 한 번 크게 뒤집어 놓고 sec 초 뒤에 제자리로 돌아왔는지: 끝 뼈마다 기본 자세에서 벗어난 거리(m)
+// how: 숫자면 몸을 그만큼(라디안) 순간에 돌림 (모델을 읽은 뒤 돌리는 뷰어가 이렇게 됨), 글이면 뼈마다 아무 방향 (글이 같으면 늘 같은 방향)
+window.kick = (how, sec) => {
+  const root = vrm.scene, ends = [], v = new THREE.Vector3(), at = () => { root.updateMatrixWorld(true); return ends.map((o) => root.worldToLocal(o.getWorldPosition(new THREE.Vector3()))); };
+  root.traverse((o) => { if (/_end(_[LR])?$/.test(o.name)) ends.push(o); }); window.begin(); vrm.springBoneManager.reset(); const rest = at(), y0 = root.userData.y0;
+  if (typeof how === 'number') root.rotation.y = y0 + how;
+  else { let h = 2166136261; for (const c of how) h = Math.imul(h ^ c.charCodeAt(0), 16777619); const rnd = () => { h = Math.imul(h ^ (h >>> 15), 2246822519) + 1 | 0; return (h >>> 8) / 8388608 - 1; };
+    for (const j of vrm.springBoneManager.joints) { if (!j.child) continue; const a = j.bone.getWorldPosition(new THREE.Vector3()), l = j.child.getWorldPosition(new THREE.Vector3()).distanceTo(a); v.set(rnd(), rnd(), rnd()).normalize().multiplyScalar(l).add(a); j._currentTail.copy(v); j._prevTail.copy(v); } }
+  for (let i = 0; i < Math.round(sec * 60); i++) vrm.update(1 / 60);
+  const now = at(), out = {}; ends.forEach((o, i) => { out[o.name] = now[i].distanceTo(rest[i]); }); root.rotation.y = y0; vrm.springBoneManager.reset(); return out;
+};
 // 흔들림까지 계산하면서 뼈 행렬을 모음 (파일 좌표 기준: 기본 자세 -> 지금)
 window.motion = (clip, n) => {
-  const root = vrm.scene, H = vrm.humanoid, bones = {}, out = [], y0 = root.rotation.y, N = (k) => H.getNormalizedBoneNode(k).rotation;
+  const root = vrm.scene, bones = {}, out = [];
   root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.bones.forEach((b, j) => { bones[b.name] = [b, o.skeleton.boneInverses[j]]; }); });
-  H.resetNormalizedPose(); N('leftUpperArm').z = 1.2; N('rightUpperArm').z = -1.2; vrm.update(1 / 60); vrm.springBoneManager.reset(); for (let i = 0; i < 40; i++) vrm.update(1 / 60);
+  window.begin();
   for (let i = 0; i < n; i++) {
-    const t = i / 60, s = Math.sin(t * 7);
-    if (clip === 'twist') { N('hips').y = 0.55 * s; N('spine').x = 0.25 * Math.sin(t * 5); }
-    if (clip === 'legs') { N('leftUpperLeg').x = -1.0 * Math.max(0, s); N('rightUpperLeg').x = -1.0 * Math.max(0, -s); N('leftLowerLeg').x = 0.9 * Math.max(0, s); N('rightLowerLeg').x = 0.9 * Math.max(0, -s); }
-    if (clip === 'bow') { N('hips').x = 0.45 * Math.max(0, Math.sin(t * 3)); N('spine').x = 0.35 * Math.max(0, Math.sin(t * 3)); }
-    if (clip === 'spin') { const k = Math.min(1, (t % 1.5) / 1.0); root.rotation.y = y0 + 2 * Math.PI * k * k * (3 - 2 * k); }
-    vrm.update(1 / 60); if (i % 3) continue;
+    window.act(clip, i / 60, n / 60); vrm.update(1 / 60); if (i % 3) continue;
     root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert(), r = {};
     for (const [k, [b, ib]] of Object.entries(bones)) r[k] = inv.clone().multiply(b.matrixWorld).multiply(ib).elements.slice();
     out.push(r);
   }
-  root.rotation.y = y0; H.resetNormalizedPose(); return out;
+  root.rotation.y = root.userData.y0; vrm.humanoid.resetNormalizedPose(); return out;
 };
 window.ready = true;

@@ -29,6 +29,9 @@
 | [chibi-character-kit](https://github.com/iihciyekub/chibi-character-kit) | 그림 자산은 열린 라이선스가 **아님** (`NOTICE.md`) | 눈으로만 비교. 가져온 것 없음 |
 | [Modular Avatar](https://github.com/bdunderscore/modular-avatar) (9ba2320) | MIT, 단 `Editor/images` 의 로고는 제외 (`COPYING.md`) | 표정 클립 파일의 항목 구성 비교 (`checks/unity_refs.sh`) |
 | [Combo Gesture Expressions](https://github.com/hai-vr/combo-gesture-expressions-av3) | MIT (`LICENSE`) | 손동작에 표정을 나누는 방식 |
+| VRM Converter for VRChat 41.5.2 와 [UniVRMExtensions](https://github.com/esperecyan/UniVRMExtensions) 10.4.0 의 소스 | MPL-2.0, MIT | 흔들림이 PhysBone 으로 바뀌는 셈법 → `src/lean.py`. 변환기가 만드는 FX 에 빈 클립이 들어 있음 |
+| [VRCQuestTools](https://github.com/kurotu/VRCQuestTools) 의 `AvatarDynamics.cs` | MIT (`LICENSE`) | PhysBone 의 뼈·충돌체·충돌 검사를 세는 법 → `checks/vrcrank.py` (식만 옮김) |
+| [UniVRM](https://github.com/vrm-c/UniVRM) 의 흔들림 소스 (2026-12-09 판) | MIT (`LICENSE.txt`) | 길이가 0 인 뿌리 뼈가 가만히 있는지 → `src/lean.py` |
 | [cmu-mocap](https://github.com/una-dinosauria/cmu-mocap) | 저장소에 라이선스 파일이 없음 | 동작 후보로 받았으나 쓰지 않음 |
 | [blender_mmd_tools](https://github.com/MMD-Blender/blender_mmd_tools) | 확인 안 함 | PMX 확인용으로 받았으나 실행하지 않음 |
 
@@ -54,7 +57,9 @@ VRoid 샘플이라고 모두 CC0 는 아니다. [OpenGameArt 의 정리](https:/
 | 얼굴·관절의 칸 | [Topology](https://michael-vl.github.io/learning-wiki/blender/topology/) (개인 위키) [열람] | 눈과 입은 고리로 두르고, 굽는 관절에는 고리를 셋 이상. 변이 넷이 아닌 점은 접히는 선을 피해 평평한 곳에. 3갈래·5갈래 한 쌍으로 사각형을 지키며 줄 수를 줄일 수 있다 |
 | 메이드복 | [メイド服](https://ja.wikipedia.org/wiki/%E3%83%A1%E3%82%A4%E3%83%89%E6%9C%8D) (위키백과) [열람] | 어두운 원피스, 흰 깃과 소매단, 프릴 앞치마, 머리 장식. 실제 모양의 기준은 `data/sheet.jpg` |
 | VRM 흔들림 | [VRM 0.0 사양](https://github.com/vrm-c/vrm-specification/blob/master/specification/0.0/README.md) [열람] | 뼈 묶음마다 되돌아오는 힘·중력·감쇠·충돌 반지름. 충돌체는 뼈에 붙인 구 |
-| VRChat 등급 | [Avatar Performance Ranking](https://creators.vrchat.com/avatars/avatar-performance-ranking-system/) [열람] | PC 는 삼각형 70,000 이하가 Good, 32,000 이하가 Excellent. 모바일은 20,000 을 넘으면 가장 낮은 등급. 종합 등급은 뼈와 재질 수도 함께 본다 |
+| VRChat 등급 | [Avatar Performance Ranking](https://creators.vrchat.com/avatars/avatar-performance-ranking-system/) [열람] | PC 는 삼각형 70,000 이하가 Good, 32,000 이하가 Excellent. 모바일은 20,000 을 넘으면 가장 낮은 등급. **종합 등급은 항목 가운데 가장 나쁜 것**을 따르므로 PhysBone 수도 함께 맞춘다 (`checks/vrcrank.py`) |
+| PhysBone | [PhysBones](https://creators.vrchat.com/avatars/avatar-dynamics/physbones/) [열람] | 갈라지는 뿌리는 Multi Child Type 이 Ignore 면 움직이지 않는다. 마지막 뼈를 움직이려면 끝 뼈나 Endpoint Position 이 있어야 한다. 등급의 한계는 위 문서의 표 |
+| SDK 의 'Box' mipmap 경고 | [피드백 게시판 글](https://feedback.vrchat.com/sdk-bug-reports/p/sdk-box-mipmap-filtering-alerts-break-normal-maps), [SDK 3.7.1 안내](https://creators.vrchat.com/releases/release-3-7-1) [열람] | 유니티의 기본값이 Box 라서 나온다. SDK 창의 Auto Fix 가 Kaiser 로 바꾸고, 그러면 VRChat 의 더 선명한 줄이기(DPID)가 쓰인다. 노멀맵에는 Box 가 맞는데, 이 모델에는 노멀맵이 없다 |
 | glTF 압축 | [KHR_mesh_quantization](https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_mesh_quantization/README.md) [열람] | 점 속성을 작은 정수로 담는 확장. 쓴 파일은 필수 확장으로 적어야 한다 (`src/glb.py`) |
 
 제목만 확인한 것: [넨도로이드 소개](https://www.goodsmile.com/en/aboutnendoroids), [CC 얼굴 토폴로지 안내](https://wiki.reallusion.com/Content_Dev:CC_Face_Topology_Guide), [OpenSubdiv 모델링 주의점](https://graphics.pixar.com/opensubdiv/docs/mod_notes.html), [PMX 2.1 형식 정리](https://notabug.org/bzt/model3d/src/master/docs/pmx_format.md?lang=fi-FI), [babylon-mmd 의 PMX 설명](https://noname0310.github.io/babylon-mmd/docs/reference/understanding-mmd-behaviour/introduction-to-pmx-and-pmd).

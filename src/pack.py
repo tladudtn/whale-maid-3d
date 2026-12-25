@@ -1,6 +1,8 @@
 """배포 묶음 만들기"""
-import os, pickle, shutil, zipfile
-import credit, human, pmx, rig, track, unitypkg
+import os, pickle, shutil, sys, zipfile
+import credit, human, lean, pmx, rig, track, unitypkg
+sys.path.append('checks')
+import vrcrank
 I_ = pickle.load(open('build/pmx_info.pkl', 'rb')); tris = lambda f: sum(len(c.tri) for c in pickle.load(open(f, 'rb'))[0]); TM, TV = tris('build/light_atlas.pkl'), tris('build/lite_atlas.pkl')
 NAMES = human.names('build/lite_atlas.pkl')
 NSHAPE, NKEY = len(NAMES), len([k for k in track.KEYS if k in NAMES]); GEST = ', '.join(f'{unitypkg.GESTURE[g]} = {nm}' for g, nm in sorted((f[3], unitypkg.LABEL[f[2]]) for f in unitypkg.FACES if f[3]))
@@ -52,14 +54,20 @@ MMD = f"""고래 메이드 (Whale Maid) v4 - MMD용
 - 손가락은 좌우 30마디(손가락마다 뼈 3개)이고, 마디마다 굽는 자리에 면 띠가 있어 주먹과 펴기가 깨끗하게 됩니다.
 - 신발과 양말을 끄면 발가락, 발톱, 발볼, 아치, 뒤꿈치가 있는 맨발이 나옵니다.
 - 삼각형 {TM:,}개, 재질 {len(I_['slots'])}개
-- 무늬, 색, 접힌 곳의 그늘은 정밀 모델(삼각형 약 32만 개)에서 그림으로 옮겨 구웠습니다. 면이 적어도 무늬가 흐트러지지 않습니다.
+- 무늬, 색, 접힌 곳의 그늘은 정밀 모델(삼각형 약 40만 개)에서 그림으로 옮겨 구웠습니다. 면이 적어도 무늬가 흐트러지지 않습니다.
 
 [알아 두기]
 - 3.6등신이라 어른 체형에 맞춘 춤에서는 손이 몸에 겹칠 수 있습니다.
 - MMD 본체에서는 직접 열어 보지 못했습니다. three.js 의 MMD 로더와 물리 엔진으로 자세, 춤, 표정을 확인했습니다.
 
 {LIC}"""
-VRC = f"""고래 메이드 (Whale Maid) v4 - VRChat / Unity용
+RANK, _bad, _ = vrcrank.stats(); assert not _bad, _bad      # SDK 창에 나올 숫자
+if any(v > vrcrank.LIMIT[k][1] for k, v in RANK.items()): raise SystemExit(f'PC 등급 Good 을 넘음: {RANK}')
+_m = rig.SXY * human.KV; _at = lambda p: f'좌우 {abs(p[0]) * _m * 100:.0f}, 높이 {(945 - p[1]) * _m * 100:.0f}, 앞 {(845 - p[2]) * _m * 100:.0f}'      # 원본 px -> 발밑에서 잰 cm
+_bone = lambda n: human.bone_name(n); _ball = lean.balls()
+PB = '\n'.join(f'  {_bone(r):13s} Pull {st / 4:.3g}, Spring {dr:g}, Radius {rad * _m * 100:.1f} cm, 충돌체: ' + (', '.join(dict.fromkeys(_bone(_ball[c][0]) for c in cs)) or '없음') for _, r, st, _, dr, rad, cs in lean.SPRINGS)
+CO = '\n'.join(f'  {_bone(b):14s} 반지름 {r * _m * 100:.0f} cm ({_at(p)})' for b, p, r in _ball.values())
+VRC = f"""고래 메이드 (Whale Maid) v4 - VRChat / Unity용 (모델 판 5.3)
 
 [준비: Arch Linux, 처음 한 번]
 1. yay -S unityhub alcom        (paru 도 같습니다)
@@ -74,10 +82,26 @@ VRC = f"""고래 메이드 (Whale Maid) v4 - VRChat / Unity용
    https://esperecyan.github.io/VRMConverterForVRChat/registry.json
 3. 프로젝트를 Unity 로 열고 whale_maid.vrm 을 Assets 창에 끌어다 놓습니다. 같은 이름의 프리팹이 생깁니다.
 4. 그 프리팹을 고른 뒤 위쪽 메뉴에서 VRM0 > Duplicate and Convert for VRChat 을 누릅니다. (버전에 따라 Dupuricate 로 적혀 있음)
-   시점, 입 모양, 눈 깜빡임, 흔들리는 뼈(PhysBone), 손동작 표정 4개가 함께 설정됩니다.
+   시점, 입 모양, 눈 깜빡임, 흔들리는 뼈(PhysBone 6개), 손동작 표정 4개가 함께 설정됩니다.
 5. VRChat SDK > Show Control Panel 에서 로그인하고 비공개(Private)로 올린 뒤 VRChat 에서 입습니다.
    - 업로드에는 New User 이상의 신뢰 등급이 필요합니다.
    - Linux 에서는 Build & Test 가 되지 않으므로 비공개 업로드로 확인합니다.
+
+[이미 만든 아바타를 이 판으로 바꿀 때]
+1. 예전 아바타를 고르고 Pipeline Manager 의 Blueprint ID 를 복사해 둡니다. (올린 적이 없으면 건너뜁니다)
+2. Assets 에 새 폴더를 만들어 새 whale_maid.vrm 을 넣고 위의 3, 4 를 합니다. (같은 폴더에 넣으면 예전 것과 섞입니다)
+3. whale_maid_face.unitypackage 도 다시 Import 하고, 새 아바타의 FX, Menu, Parameters 칸을 아래 [표정 2] 대로 채웁니다.
+4. 새 아바타의 Pipeline Manager 에 1 의 ID 를 붙여 넣고 Attach 를 누르면 같은 아바타로 올라갑니다.
+5. 새 아바타가 괜찮으면 예전 whale_maid 의 vrm, 프리팹, 딸린 폴더를 지웁니다.
+
+[SDK 창의 숫자와 경고]
+- PC 성능 등급은 Good 입니다. 삼각형 {RANK['삼각형']:,}, PhysBone 컴포넌트 {RANK['PhysBone 컴포넌트']}, 움직이는 뼈 {RANK['PhysBone 이 움직이는 뼈']}, 충돌체 {RANK['PhysBone 충돌체']}, 충돌 검사 {RANK['PhysBone 충돌 검사']}, 재질 {RANK['재질 칸']}
+  옆에 함께 나오는 Recommended 는 가장 높은 등급(Excellent)의 기준입니다. 초록 표시면 고칠 것이 없습니다.
+- "'Box' mipmap filtering" 경고: 유니티가 그림을 가져올 때의 기본값이라 파일에 미리 담을 수 없습니다. 경고 옆의 Auto Fix 를 한 번 누르면 됩니다.
+  직접 바꾸려면 whale_maid.Textures 의 그림을 모두 고르고 Inspector 의 Advanced > Mipmap Filtering 을 Kaiser 로 바꾼 뒤 Apply 를 누릅니다.
+- "Write Defaults disabled ... missing or empty" 경고: 이 판의 WhaleMaid_FX 에서는 나오지 않습니다. 그래도 나오면 FX 칸에 다른 컨트롤러가 들어 있는지 봅니다. (변환 도구가 만든 것에는 빈 클립이 있습니다)
+- 따로 켜고 끌 부위를 나누면 메시가 늘어납니다. 합친 것까지 2개는 Good, 8개까지는 Medium 입니다.
+- 다른 사람이 치마를 잡지 못하게 하려면 secondary 오브젝트의 PhysBone 가운데 Root Transform 이 SkirtRoot 인 것을 찾아 Allow Grabbing 을 False 로 바꿉니다.
 
 [손가락: 변환만 해도 되는 것]
 - 손가락마다 관절 3개, 좌우 30개가 Unity 사람 뼈로 이어져 있어 VRChat 의 기본 손동작이 그대로 나옵니다.
@@ -119,7 +143,12 @@ VRChat SDK 3.10.6 이상이 필요합니다. 셰이프 키 이름을 VRChat 의 
 2. 안에 든 애니메이션 클립을 아바타의 Action 컨트롤러에 넣습니다. 꼬리와 머리카락은 PhysBone 이 흔듭니다.
 
 [변환 도구 없이 손으로 할 때]
-whale_maid.fbx 와 textures 폴더를 Assets 에 넣고 Rig 를 Humanoid 로 바꿉니다. 재질마다 textures 의 같은 이름 그림(밝은 색)과 이름_shade 그림(그늘색)을 연결하고, HairBack, HairSide, Skirt, Tail, Ear, WaistRibbon, WaistRibbonLoop 뼈에 PhysBone 을 붙입니다. (치마 앞의 작은 리본은 치마 뼈를 따라가므로 붙이지 않습니다)
+whale_maid.fbx 와 textures 폴더를 Assets 에 넣고 Rig 를 Humanoid 로 바꿉니다. 재질마다 textures 의 같은 이름 그림(밝은 색)과 이름_shade 그림(그늘색)을 연결합니다.
+PhysBone 은 아래 뼈 6개를 Root Transform 으로 하나씩만 만들고 Multi Child Type 은 Ignore 로 둡니다. 사슬 끝의 _end 뼈까지 함께 들어갑니다.
+{PB}
+충돌체는 공 모양 8개이고 Bones As Spheres 를 켭니다. 자리는 기본 자세에서 발밑부터 잰 cm 입니다.
+{CO}
+치마 앞의 작은 리본과 귀는 따로 흔들리지 않습니다. (치마, 머리와 한 몸)
 
 [들어 있는 것]
 - whale_maid.vrm: VRM 0.x, 사람 뼈 53개, 표정과 입 모양, 시선, 흔들림 설정 포함. VRM 을 읽는 다른 프로그램에서도 열립니다.
@@ -129,17 +158,16 @@ whale_maid.fbx 와 textures 폴더를 Assets 에 넣고 Rig 를 Humanoid 로 바
 - whale_maid.fbx, textures: Unity, Blender 용
 - whale_maid_motions.fbx: 뼈대와 동작 8개
 - whale_maid.blend: 고쳐 쓰기용 (그림 포함). Action Editor 에서 동작 8개를 골라 볼 수 있고, 꼬리와 머리카락의 흔들림도 들어 있습니다. Blender 5.2 로 저장했습니다.
-- 삼각형 {TV:,}개 (PC 기준 7만 이하, 액세서리를 더 달 여유 약 {(70000 - TV) // 1000}천 개), 재질 5개, 키 1.2 m
-- 무늬, 색, 접힌 곳의 그늘은 정밀 모델(삼각형 약 32만 개)에서 그림으로 옮겨 구웠습니다. 면이 적어도 무늬가 흐트러지지 않습니다.
+- 삼각형 {TV:,}개 (PC 기준 7만 이하, 액세서리를 더 달 여유 약 {(70000 - TV) // 10000}만 {(70000 - TV) // 1000 % 10}천 개), 재질 5개, 키 1.2 m
+- 무늬, 색, 접힌 곳의 그늘은 정밀 모델(삼각형 약 40만 개)에서 그림으로 옮겨 구웠습니다. 면이 적어도 무늬가 흐트러지지 않습니다.
 - 메시 {len(human.MESHES)}개: Face, Body, Hair(뒷머리), Bangs_C / Bangs_L / Bangs_R(앞머리 세 조각), Sidelock_L / Sidelock_R(구레나룻), Ahoge(바보털), Dress, Apron, Shoes, Headband
   VRM 변환 도구는 이 메시들을 한 덩어리(Body)로 합칩니다. 따로 켜고 끌 부위가 있으면 변환 창의 Not Combine Renderer Object Names 에 그 이름을 적으세요. (예: Apron, Shoes, Ahoge)
-  따로 두는 메시가 7개를 넘으면 PC 성능 등급이 Medium 에서 Poor 로 내려갑니다.
 - 맨발: Shoes 를 끄면 발가락, 발톱, 발볼, 아치, 뒤꿈치가 있는 발이 나옵니다. 굽 높이만큼(약 2 cm) 떠 보입니다.
 - 앞머리 조각을 끄고 쓸 때는 Face 재질의 그림을 textures/face_bare.png 로 바꾸면 이마에 앞머리 그늘이 남지 않습니다.
-- 꼬리는 몸 가운데에서 치마 속을 지나 밑단 아래로 나오고, 관성으로 늦게 따라옵니다. VRM 에는 꼬리가 치마를 미는 충돌이 들어 있습니다. FBX 로 직접 설정할 때는 Tail1~3 에 충돌체를 달고 Skirt 의 PhysBone 에 연결해 주세요.
-- 뒷머리는 정수리에서 끝까지 이어진 가닥 23개(겉 12개, 안쪽 11개)이고 허리 리본 바깥으로, 옆머리는 가슴 앞 옷 위로 내려옵니다. FBX 로 직접 설정할 때는 Chest 에 둥근 충돌체를 달고 HairSide 의 PhysBone 에 연결해 주세요.
-- 머리카락 끝 흔들림은 PhysBone 의 Pull(세게 되돌림)과 Spring(출렁임)에서 정합니다. 더 줄이려면 HairBack, HairSide 의 Pull 을 올려 주세요.
-- 허리 리본은 매듭, 고리, 꼬리가 저마다 뼈를 가진 단단한 조각이라 치마가 펄럭여도 늘어나지 않습니다. VRM 에는 리본이 치마에 밀려나는 충돌이 들어 있습니다. FBX 로 직접 설정할 때는 Skirt4, Skirt5 에 충돌체를 달고 WaistRibbon 의 PhysBone 에 연결해 주세요. 치마 앞의 작은 리본은 바로 밑의 치마를 따라 움직입니다.
+- 꼬리는 몸 가운데에서 치마 속을 지나 밑단 아래로 나오고, 관성으로 늦게 따라옵니다. 꼬리가 밀면 치마가 밀려나고, 앉으면 치마가 무릎 위로 덮입니다.
+- 뒷머리는 정수리에서 끝까지 이어진 가닥 23개(겉 12개, 안쪽 11개)이고 허리 리본 바깥으로, 옆머리는 가슴 앞 옷 위로 내려옵니다.
+- 머리카락 끝 흔들림은 PhysBone 의 Pull(세게 되돌림)과 Spring(출렁임)에서 정합니다. 이미 Pull 이 가장 큰 값(1)이라, 더 줄이려면 Spring 을 내려 주세요. (Root Transform 이 HairBackRoot, HairSide1 인 것)
+- 허리 리본은 치마와 따로 움직이는 단단한 조각이라 치마가 펄럭여도 늘어나지 않습니다. 매듭과 고리는 벨트에 붙어 있고, 늘어진 두 꼬리만 치마 위에 얹혀 흔들립니다. 치마 앞의 작은 리본은 바로 밑의 치마를 따라 움직입니다.
 - 목은 Face 에 붙어 있습니다. 턱 밑과 목덜미에서 이어져 내려와 옷깃 안에서 닫힙니다.
 - 속옷(민소매 상의, 러플 드로어즈)은 Body 와 한 덩어리입니다. Dress 를 꺼도 벗겨지지 않습니다.
 - 손바닥에는 엄지 두덩, 손가락 밑 살, 옅은 손금이 있습니다.

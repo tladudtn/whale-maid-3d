@@ -149,6 +149,17 @@ def ribbon_lay(K):
 
 
 # ---------------------------------------------------------------- 가중치
+def skirt_at(x, y, d):
+    """치마 겉면에서 본 점의 각도(라디안, 앞이 0)와 높이(0 허리, 1 밑단)"""
+    a = np.zeros(len(x)); t = (y - outfit.WAIST) / (outfit.HEM - 19 - outfit.WAIST)
+    for _ in range(3):
+        tc = np.clip(t, 0, 1)
+        z = -(d - 846)
+        a = np.arctan2(x / outfit.hw_(tc), z / np.where(z > 0, outfit.fd_(tc), outfit.bd_(tc)))
+        t = (y - outfit.WAIST) / (outfit.hem_y(a) - outfit.WAIST)
+    return a, t
+
+
 class Skin:
     def __init__(self):
         self.bones = skeleton()
@@ -250,13 +261,7 @@ class Skin:
         if not len(i):
             return
         x, y, d = x[i], y[i], d[i]
-        a = np.zeros(len(i)); t = (y - outfit.WAIST) / (outfit.HEM - 19 - outfit.WAIST)
-        for _ in range(3):
-            tc = np.clip(t, 0, 1)
-            z = -(d - 846)
-            a = np.arctan2(x / outfit.hw_(tc), z / np.where(z > 0, outfit.fd_(tc), outfit.bd_(tc)))
-            t = (y - outfit.WAIST) / (outfit.hem_y(a) - outfit.WAIST)
-        k = S_(-.01, .17, t)
+        a, t = skirt_at(x, y, d); k = S_(-.01, .17, t)
         V = np.zeros((len(i), len(self.bones)))
         A = [(-180, 4, '')] + [(-q, j, '.R') for j, q in reversed(list(enumerate(SKIRT_A)))] + [(q, j, '.L') for j, q in enumerate(SKIRT_A)] + [(180, 4, '')]      # 뒤 가운데에서 이어짐
         deg = np.degrees(a)

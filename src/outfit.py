@@ -293,13 +293,17 @@ def petticoat():
     m = tube_shell(Po, Pi, frill_uv(ph, ww, P.shape[:2]), mat='frill', name='petticoat', line=np.broadcast_to(smooth(.10, .22, ww), P.shape[:2])); m.how = dict(wave=nw); return m
 
 
+# VRChat 판의 치마에 남길 줄: 겉감(25~46, 허리에서 밑단)과 안감(48~69, 밑단에서 허리)이 같은 높이의 줄을 씀. 치마 뼈가 두 마디뿐이라 크게 꺾이는데, 줄이 서로 다르면 안감이 겉감을 뚫고 비침
+SKIRT_LINES = (lambda o: (*o, 47, *(94 - i for i in o[::-1])))((25, 26, 28, 31, 35, 39, 42, 45, 46))
+
+
 def dress():
     """원피스: 겉과 안감이 이어진 통 하나에 소매, 소맷단, 깃, 속치마 프릴을 얹음. 조각마다 닫힌 격자이고 서로 합치지 않아 칸이 반듯함"""
     nu = 145; Po, uv = dress_rows(0, nu); Pi, _ = dress_rows(-WALL, nu, 2.2)      # 안감은 겉감과 넉넉히 띄워, 줄 수가 달라도 겉으로 비집고 나오지 않게
     # 어깨 둘레: 소매 속에 들어가는 몸판과 그 안감은 몸 쪽으로 더 넣음. 팔을 많이 내리거나 들 때 소매 밖으로 올라오지 않게
     n = normals(grid(Po)).reshape(Po.shape); n *= np.sign((n * (Po - Po.mean(1, keepdims=True))).sum()); x, y, d = np.abs(Po[..., 0]) / SX, SOLE - Po[..., 1] / SX, NECK_D - Po[..., 2] / SX
     w = smooth(36, 45, x) * smooth(112, 98, x) * smooth(352, 360, y) * smooth(450, 426, y); Pi = Pi - n * (w * 10 * SX)[..., None]
-    P = np.concatenate([Pi[:1], Po, Pi[-1:]]); body_ = lattice.loop([dict(P=P, uv=np.concatenate([uv[:1], uv, uv[-1:]]), mat='dress', lip=(1, 1)), dict(P=Pi[::-1], mat='lining', col=LINING, loose=(1, 3))], 'dress', sym=True)
+    P = np.concatenate([Pi[:1], Po, Pi[-1:]]); body_ = lattice.loop([dict(P=P, uv=np.concatenate([uv[:1], uv, uv[-1:]]), mat='dress', lip=(1, 1)), dict(P=Pi[::-1], mat='lining', col=LINING, loose=(1, 3))], 'dress', sym=True, lines=dict(vrc=SKIRT_LINES))
     return [lattice.stack([body_] + [f(s) for f in (sleeve, cuff, gusset) for s in (1, -1)] + collar() + [apart(cuff_frill(1)), apart(cuff_frill(-1)), petticoat()], 'dress')]
 
 

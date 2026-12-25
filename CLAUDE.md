@@ -1,6 +1,6 @@
 # 고래 메이드 3D 모델
 
-삼면도 한 장(`data/sheet.jpg`)을 보고 **코드로** 만든 3D 모델. 파이썬이 모양·색·뼈대·동작을 만들고 웹 뷰어(html+js), MMD(PMX), VRChat(VRM·FBX·unitypackage) 세 판으로 내보낸다. 지금 판은 **v5.2**. 손으로 고친 모델 파일은 없고, 고치려면 코드를 고친다.
+삼면도 한 장(`data/sheet.jpg`)을 보고 **코드로** 만든 3D 모델. 파이썬이 모양·색·뼈대·동작을 만들고 웹 뷰어(html+js), MMD(PMX), VRChat(VRM·FBX·unitypackage) 세 판으로 내보낸다. 지금 판은 **v5.3** (v5.2 에서 VRChat 판만 바뀜). 손으로 고친 모델 파일은 없고, 고치려면 코드를 고친다.
 
 - 사용자에게는 한국어로 답한다. 코드 주석도 한국어.
 - 결과는 전/후 사진으로 보여 준다. 사용자는 원본 그림과 비교해서 판단한다. **원본과의 비교는 물어보지 말고 직접** 한다(`checks/views.py` 를 돌리고 `build/cmp_all.png`, `cmp_d.png` 를 열어 봄).
@@ -27,7 +27,7 @@
 | `./make.sh again` | 모양은 그대로, 면 줄이기부터 | 약 18분 |
 | `./make.sh page` | `web/` 만 고쳤을 때 | 몇 초 |
 | `./make.sh light` / `mmd` / `vrc` | 가벼운 판만 | 약 14분 (한쪽이면 절반) |
-| `./make.sh check [이름]` | 검사 24가지. 기준과 달라진 줄만 나옴 | 약 8분 |
+| `./make.sh check [이름]` | 검사 27가지. 기준과 달라진 줄만 나옴 | 약 9분 |
 | `./make.sh keep 이름` | 지금 결과를 `build/keep/이름` 에 남김 (전/후 비교용, 약 300MB) | 1초 |
 | `./make.sh view` | 브라우저로 뷰어 열기 | |
 
@@ -63,7 +63,7 @@ $P tools/bowrun.py build/r.png v5.1 --wire                 # 허리 리본: 달�
 2. `web/build.mjs page`: `out/model.html`(파일 하나) 와 `out/site/`(공유용 여러 파일), `src/mksite.py` 가 데이터를 작은 파일로 나눔
 3. `src/softbake.py`: 페이지의 흔들림 물리를 GLB 동작에 구움
 4. MMD: `light.py`(DETAIL=0.5) → `atlas.py`(정밀 모델에서 그림 굽기) → `pmx.py` → `motion.py`(VMD) → `sagfit.py`(물리 처짐을 재서 `data/sag.json` 보정)
-5. VRChat: `light.py`(TRACK=1 DETAIL=0.32, 얼굴은 페이스 트래킹용) → `atlas.py` → `vrm.py` → `fbx.py`(bpy)
+5. VRChat: `light.py`(TRACK=1 DETAIL=0.32, 얼굴은 페이스 트래킹용. 끝에서 `lean.weights` 가 흔들림 뼈의 무게를 합침) → `atlas.py` → `vrm.py` → `fbx.py`(bpy). 내보낼 때 `lean.skeleton` 이 안 쓰는 뼈를 뺌
 6. `src/pack.py`: `out/release/` 배포 묶음과 읽어보기
 
 `build/parts.pkl`(웹), `light.pkl`(MMD), `lite.pkl`(VRChat) 은 같은 모양의 목록이다: `[{id, file, label, cat, meshes: [Mesh], pivot, head}]`. `Mesh`(`geo.py`)에는 `v` 점, `tri()` 삼각형, `uv`, `col`, `nrm`, `ao`, `line`(외곽선 굵기), `bi`/`bw`(뼈 번호와 무게), `morph`(표정)가 있다. 사각형 칸은 삼각형 둘 `(a,b,c),(a,c,d)` 로 이어 적는다.
@@ -79,6 +79,7 @@ $P tools/bowrun.py build/r.png v5.1 --wire                 # 허리 리본: 달�
 | 옷, 양말, 구두, 리본 / 머리띠, 귀, 리본 모양 | `outfit.py` / `acc.py` |
 | 무늬 그림 / 재질 색 | `paint.py` 와 각 파일의 `tex_*` / `mats.py` |
 | 뼈, 무게, 흔들림 뼈, 자세 | `rig.py` |
+| VRChat 판의 흔들림(뼈 묶음, 충돌 공, 값) | `lean.py`. 읽어보기의 숫자도 여기서 나옴 |
 | 동작 / 프리셋 옮기기 | `motion.py` / `retarget.py`, `data/presets/` |
 | 격자 조각 겹치기, 줄 단위로 줄이기 (머리카락, 옷, 장신구, 꼬리) | `lattice.py`, `cxx/lattice.cpp` |
 | 면 줄이기 전체, 파츠·재질별 허용 오차, 비집고 나온 자리 밀기 | `slim.py`(`looseness`, `CALM`, `nudge`), `cxx/slim.cpp` |
@@ -105,6 +106,7 @@ $P tools/bowrun.py build/r.png v5.1 --wire                 # 허리 리본: 달�
 - 손금은 옅게. 더 강조하지 않는다.
 
 움직임
+- **VRChat 판은 PC 성능 등급 Good 을 지킨다** (v5.3). PhysBone 6/8, 움직이는 뼈 64/64, 충돌체 8/8, 충돌 검사 109/128 로 뼈와 충돌체는 한계까지 차 있다. 하나를 더하려면 하나를 뺀다. `./make.sh check rank`
 - 꼬리는 처음에 가운데. 동작에 따라 관성으로만 조금 흔들린다. 치마 속을 지나 밑단 아래로 나오고, 치마를 뚫지 않는다.
 - 뒷머리는 허리 리본 **바깥**으로 곧게 내려온다. 그래서 뒤쪽 겹침(IoU .858)이 원본 그림보다 낮은 것이 정상이다.
 - 머리카락 끝은 조금만 흔들린다.
@@ -145,12 +147,12 @@ $P tools/bowrun.py build/r.png v5.1 --wire                 # 허리 리본: 달�
 
 모양을 바꿨는데 `slim.py` 가 `닫힘이 깨짐` 이나 `닫히지 않은 메시` 로 멈추면 원인은 거의 새 파츠의 메시다. `python checks/closed.py build/parts_raw.pkl` 로 먼저 확인한다.
 
-## v5.2 기준 값
+## v5.3 기준 값
 
 | | 웹 | MMD | VRChat |
 |---|---|---|---|
-| 삼각형 | 99,948 | 61,522 | 46,552 (7만 이하 유지) |
-| 정밀 모델과의 거리 평균 / 99% | .129 / .78px | .248 / 1.29px | .355 / 1.80px |
+| 삼각형 | 99,948 | 61,522 | 47,238 (7만 이하 유지) |
+| 정밀 모델과의 거리 평균 / 99% | .129 / .78px | .248 / 1.29px | .354 / 1.77px |
 | 기본 자세에서 비집고 나온 표본 | 4 | 13 | 15 |
 
 거리와 비집고 나온 표본은 `tools/slimcheck.py` 로 잰 값. 삼면도 겹침(IoU) 앞 .922, 옆 .900, 뒤 .859. 나머지는 `checks/baseline/`.
@@ -159,13 +161,14 @@ $P tools/bowrun.py build/r.png v5.1 --wire                 # 허리 리본: 달�
 
 ## 알려진 한계
 
-- **실제 Unity, VRChat, MMD 프로그램에서는 열어 보지 못했다.** three.js 의 MMD 로더, three-vrm, glTF 검사기, Blender 다시 불러오기로만 확인했다.
+- **실제 Unity, VRChat, MMD 프로그램에서는 열어 보지 못했다.** three.js 의 MMD 로더, three-vrm, glTF 검사기, Blender 다시 불러오기로만 확인했다. 성능 등급은 SDK 창에 나온 v5.2 의 숫자(사용자의 화면)와 셈법이 똑같이 맞는 것까지 확인했다.
 - 빠른 동작에서 꼬리가 치마를 스치는 장면이 남아 있다: 웹 3, MMD 10, VRChat 0. 백덤블링에서는 리본도 옷에 파고든다(웹에서 최대 45px).
-- 움직일 때 허리 리본이 옷을 스치는 장면: 웹 꼬리 14/1217·고리 3/1217, MMD 꼬리 3/496·고리 6/496, VRChat 꼬리 73/360·고리 0/360. VRChat 판은 VRM 에 각도 한계를 적을 수 없어서, 1초에 한 바퀴 도는 시험에서 꼬리가 옆으로 크게 날린다(사진으로는 치마 위에 그대로 보임).
-- 움직일 때 구레나룻이 가슴 쪽 옷을 스치는 장면이 있다(`hair_web` 135, `hair_mmd` 116, `hair_vrm` 37 장면).
+- 움직일 때 허리 리본이 옷을 스치는 장면: 웹 꼬리 14/1217·고리 3/1217, MMD 꼬리 3/496·고리 6/496, VRChat 꼬리 36/567(최대 4.8px)·고리 0/567.
+- VRChat 판은 웹보다 뼈가 적다: 귀(지느러미)는 머리와 한 몸이고, 허리 리본의 고리는 매듭과 한 몸이다. 1초에 한 바퀴 도는 시험에서는 치마 밑단에서 안감이 조금 비친다(33/567 장면).
+- 움직일 때 구레나룻이 가슴 쪽 옷을 스치는 장면이 있다(`hair_web` 135, `hair_mmd` 116 장면. `hair_vrm` 50 장면은 대부분 뒷머리 끝과 허리 리본).
 - 치마 앞의 작은 리본은 아직 치마 천의 무게를 따라가서, 달리기·춤에서 변 길이가 최대 74% 달라진다.
-- v5.1 보다 나빠진 것: VRChat 판의 허리 리본 꼬리가 치마를 스치는 장면(49 → 73/360), VRChat 표정 '화남+우' 를 겹쳤을 때 입가의 접힘(10.3 → 12.2px²), MMD 앞치마 아랫단의 뒤집힌 면(8.6 → 79px², 같은 흰색이라 눈에 안 띔).
+- v5.1 보다 나빠진 것: VRChat 표정 '화남+우' 를 겹쳤을 때 입가의 접힘(10.3 → 12.2px²), MMD 앞치마 아랫단의 뒤집힌 면(8.6 → 79px², 같은 흰색이라 눈에 안 띔). v5.2 보다 나빠진 것: VRChat 판을 비틀 때 뒷머리 끝이 허리 리본을 스치는 장면(2 → 22/80).
 
 ## 게시
 
-공개 페이지: <https://claude.ai/artifact/2CqEmhtSxe12FAgJVEEMRU> (v5.2). `out/site/` 폴더 전체가 게시본이다. 이 저장소를 고쳐도 페이지는 바뀌지 않는다. 다시 게시하기 전에 `./make.sh check site page` 를 통과시키고, **사용자가 하라고 했을 때만** 게시한다.
+공개 페이지: <https://claude.ai/artifact/2CqEmhtSxe12FAgJVEEMRU> (v5.2. 웹 판은 v5.3 에서 바뀌지 않아 다시 올릴 필요 없음). `out/site/` 폴더 전체가 게시본이다. 이 저장소를 고쳐도 페이지는 바뀌지 않는다. 다시 게시하기 전에 `./make.sh check site page` 를 통과시키고, **사용자가 하라고 했을 때만** 게시한다.

@@ -85,7 +85,7 @@ def weld(v): return np.unique(np.round(v * Q).astype(np.int64), axis=0, return_i
 
 def lat(m, R, C, S=1, base=0, turn=False, fr=(), fc=(), mr=None, I=None, **more):
     """m 의 점들이 [겹 S][줄 R][칸 C] 차례로 놓인 격자라고 보고 번호를 붙인 뒤, 면을 그 격자로 다시 이음 (열린 끝은 사다리로, 두 겹은 가장자리끼리 이음)
-    turn: 점이 [칸][줄] 차례로 놓여 있음. fr, fc: 늘 남길 줄과 칸. mr: 줄 사이마다 재질 번호. more: rows=줄마다 허용 오차 배율 (자리, 값), wave=물결 수, sym=좌우 대칭, share=(묶음, 줄) 같은 묶음끼리 칸과 앞쪽 줄을 똑같이 (-1 이면 줄 모두), cols={판: 남길 칸}, lines={판: 남길 줄} 손수 정함, loose=허용 오차 배율 (판마다 다르면 {판: 배율})"""
+    turn: 점이 [칸][줄] 차례로 놓여 있음. fr, fc: 늘 남길 줄과 칸. mr: 줄 사이마다 재질 번호. more: rows=줄마다 허용 오차 배율 (자리, 값), wave=물결 수, sym=좌우 대칭, share=(묶음, 줄) 같은 묶음끼리 칸과 앞쪽 줄을 똑같이 (-1 이면 줄 모두), cols={판: 남길 칸}, lines={판: 남길 줄} 손수 정함 (안 적은 판은 알아서. 줄은 적은 첫 줄과 끝 줄 사이만 붙박음), loose=허용 오차 배율 (판마다 다르면 {판: 배율})"""
     I = (np.arange(S * R * C).reshape((S, C, R) if turn else (S, R, C)) + base) if I is None else I; I = I.transpose(0, 2, 1) if turn else I; S, R, C = I.shape; m = m.copy(); v = m.v
     if S == 1 and _same(v[I[:, :, 0]], v[I[:, :, -1]]) and not _same(v[I[:, 0]], v[I[:, -1]]):
         for i in (0, -1):                                    # 거의 뾰족한 끝(1px 이하)은 점 하나로: 납작하게 겹친 점들 때문에 변이 두 번 쓰이지 않게
@@ -330,8 +330,8 @@ def shrink(m, level, scale, poses=None, mats=None, near=None, most=None, like=No
     if like is not None:                                     # 짝(왼쪽 양말)과 똑같은 줄과 칸
         for p, (K, J) in zip(PS, like): p.fix('ER', 'mr', K, 0, p.R - 1); p.fix('EC', 'mc', J, 0, p.C - 1); p.half = 0
     for G, p in zip(m.lat, PS) if like is None else ():
-        if G.get('cols'): p.J = np.array(G['cols'][level]); p.fix('EC', 'mc', p.J, 0, p.C - 1); p.half = 0
-        if G.get('lines'): p.fix('ER', 'mr', np.array(G['lines'][level]), 0, p.R - 1)
+        if (G.get('cols') or {}).get(level): p.J = np.array(G['cols'][level]); p.fix('EC', 'mc', p.J, 0, p.C - 1); p.half = 0
+        if (G.get('lines') or {}).get(level): k = np.array(G['lines'][level]); p.fix('ER', 'mr', k, k[0], k[-1])
     got = {}
     for g in dict.fromkeys(G['share'][0] for G in m.lat if G.get('share') and like is None):
         i = [k for k, p in enumerate(PS) if p.L.get('share') and p.L['share'][0] == g]; q = [PS[k] for k in i]

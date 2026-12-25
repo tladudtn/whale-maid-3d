@@ -15,3 +15,10 @@ for lock, fg, ft, l, r in itertools.product(range(10), (0, 1), (0, 1), range(8),
     want = lab[lock] if lock else 'Neutral' if not fg or ft else ges.get(r) or ges.get(l) or 'Neutral'
     if go != {want}: bad += 1; print(q, go, want) if bad < 6 else None
 print('조합', n, '어긋남', bad, '| 전환', len(T))
+# SDK 경고 'Write Defaults 를 끈 상태의 클립이 없거나 비었음': 상태마다 클립(섞는 상태는 그 안의 클립 모두)에 움직이는 값이 하나는 있어야 함
+F = U.files(); clips = {U.guid(k): 'attribute:' in v for k, v in F.items() if k.endswith('.anim')}; empty = []
+for i, (c, b) in D.items():
+    if c != 1102 or 'm_WriteDefaultValues: 1' in b: continue
+    m = re.search(r'm_Motion: \{fileID: (-?\d+)(?:, guid: (\w+))?', b); g = [m[2]] if m[2] else re.findall(r'm_Motion: \{fileID: 7400000, guid: (\w+)', D[m[1]][1]) if m[1] in D else []
+    if not g or not all(clips.get(x) for x in g): empty.append(name[i])
+print('상태', len(name), '빈 클립을 든 상태', empty or '없음')

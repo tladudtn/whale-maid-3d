@@ -1,0 +1,12 @@
+삼각형                 47,238  (Good 70,000 까지)  Good
+재질 칸                     5  (Good 8 까지)  Good
+스킨 메시                    1  (Good 2 까지)  Excellent
+뼈                       98  (Good 150 까지)  Good
+그림 메모리 MB             31.0  (Good 75 까지)  Excellent
+PhysBone 컴포넌트            6  (Good 8 까지)  Good
+PhysBone 이 움직이는 뼈        64  (Good 64 까지)  Good
+PhysBone 충돌체             8  (Good 8 까지)  Good
+PhysBone 충돌 검사         109  (Good 128 까지)  Good
+크기 m                  1.31  (Good 4 까지)  Excellent
+기본 자세에서 공과 관절의 가장 좁은 틈 1.2mm (HairBack2_end_L - Spine 의 공)
+PC 등급 Good 이상

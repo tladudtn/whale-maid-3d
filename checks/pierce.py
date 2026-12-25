@@ -2,7 +2,7 @@
 python checks/pierce.py            기본 자세와 삼면도 자세
 python checks/pierce.py web        웹 뷰어의 모든 동작 (흔들림 계산 포함)
 python checks/pierce.py mmd build/light.pkl    MMD 물리로 서 있기 -> 손 흔들기 -> 춤 -> 인사
-python checks/pierce.py vrm build/lite.pkl     VRM 흔들림 (허리 비틀기, 다리 들기, 빠른 회전)"""
+python checks/pierce.py vrm build/lite.pkl     VRM 흔들림 (허리 비틀기, 다리 들기, 숙이기, 젖히기, 빠른 회전, 걷기, 앉기)"""
 import _path
 import pickle, sys
 import numpy as np
@@ -85,24 +85,21 @@ if __name__ == '__main__':
             js = """([n, dt]) => { const o = []; for (let i = 0; i < n; i++) { window.helper.update(1 / 30); if (i % dt) continue; window.mesh.updateMatrixWorld(true); const s = window.mesh.skeleton, r = {}; s.bones.forEach((q, j) => { r[q.name] = q.matrixWorld.clone().multiply(s.boneInverses[j]).elements.slice(); }); o.push(r); } return o; }"""
             v = pickle.load(open('build/vmd_info.pkl', 'rb')); fr = b.pg.evaluate(js, [v['n'], 3]); b.close(); at = v['at'] + [('', v['n'])]
             parts = [(p, fr[i // 3:j // 3], .1) for (p, i), (_, j) in zip(at, at[1:])]
+            AP = rig.pose(C.K, rig.arm_pose(C.K, pmx.DOWN))      # MMD 의 기본 자세는 팔을 40도 내린 자세
         else:
-            from vrmview import VRM
-            import human
-            name = {q.name: human.bone_name(q.name) for q in C.K.bones}; KM = human.KV; b = VRM()
-            js = """([clip, n]) => window.motion(clip, n)"""
-            parts = [(c, b.pg.evaluate(js, [c, n]), .05) for c, n in (('stand', 90), ('twist', 240), ('legs', 240), ('bow', 240), ('spin', 270))]; b.close()
-        AP = rig.pose(C.K, rig.arm_pose(C.K, pmx.DOWN)) if sys.argv[1] == 'mmd' else None
-        Dg = np.diag([-1.0, 1, -1]) if sys.argv[1] == 'vrm' else np.eye(3)      # VRM 0.x 파일은 -Z 를 봄
+            from vrmview import moves
+            parts = moves(C.K)
         tot = 0
         for lab, fr, dt in parts:
             res = []
             for r in fr:
+                if sys.argv[1] == 'vrm': res.append(C.run(r)); continue
                 M = np.tile(np.eye(4), (len(C.K.bones), 1, 1))
                 for i, q in enumerate(C.K.bones):
                     e = r.get(name.get(q.name, ''))
                     if e is not None:
-                        m = np.array(e).reshape(4, 4).T; M[i][:3, :3] = Dg @ m[:3, :3] @ Dg; M[i][:3, 3] = Dg @ m[:3, 3] / KM
-                    if AP is not None: M[i] = M[i] @ np.vstack([AP[i][:3], [0, 0, 0, 1]])      # MMD 의 기본 자세는 팔을 40도 내린 자세
+                        m = np.array(e).reshape(4, 4).T; M[i][:3, :3] = m[:3, :3]; M[i][:3, 3] = m[:3, 3] / KM
+                    M[i] = M[i] @ np.vstack([AP[i][:3], [0, 0, 0, 1]])
                 res.append(C.run(M))
             n = np.array([x[0] for x in res]); dp = np.array([x[1].max() for x in res]); w = int(n.argmax()); tot += (n > 0).sum()
             print(f'{lab:10s} 장면 {len(res)}  뚫린 장면 {(n > 0).sum():3d}  가장 심한 장면 {w * dt:.1f}초: 교차 {n[w]}, 깊이 {dp[w]:.1f}px | 깊이 최대 {dp.max():.1f}px')

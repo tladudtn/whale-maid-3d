@@ -59,24 +59,22 @@ def frames(mode, K):
         for clip, sec, sp in (('idle', 5, 0), ('walk', 4, 0), ('run', 3, 0), ('turn', 9, 0), ('wave', 5, 0), ('dance', 17, 0), ('curtsy', 6, 0), ('flip', 3, 0), ('idle', 8, .06), ('idle', 8, .14), ('walk', 8, .10)):
             yield clip + (f' 화면돌림 {sp}' if sp else ''), [np.array(f).reshape(-1, 3, 4) for f in L.pg.evaluate(js, [clip, sec, sp])], 4 / 60
         L.close(); return
+    if mode == 'vrm':
+        from vrmview import moves
+        yield from moves(K); return
     import pmx
-    if mode == 'mmd':
-        from mmdview import MMD
-        info = pickle.load(open('build/pmx_info.pkl', 'rb')); name = {b['src']: b['name'] for b in info['bones'] if b['src']}; b = MMD('/pmx/all.vmd', True); KM = pmx.KM
-        js = """([n, dt]) => { const o = []; for (let i = 0; i < n; i++) { window.helper.update(1 / 30); if (i % dt) continue; window.mesh.updateMatrixWorld(true); const s = window.mesh.skeleton, r = {}; s.bones.forEach((q, j) => { r[q.name] = q.matrixWorld.clone().multiply(s.boneInverses[j]).elements.slice(); }); o.push(r); } return o; }"""
-        v = pickle.load(open('build/vmd_info.pkl', 'rb')); fr = b.pg.evaluate(js, [v['n'], 3]); b.close(); at = v['at'] + [('', v['n'])]; parts = [(p, fr[i // 3:j // 3], .1) for (p, i), (_, j) in zip(at, at[1:])]; AP = rig.pose(K, rig.arm_pose(K, pmx.DOWN)); Dg = np.eye(3)
-    else:
-        from vrmview import VRM
-        import human
-        name = {q.name: human.bone_name(q.name) for q in K.bones}; KM = human.KV; b = VRM(); parts = [(c, b.pg.evaluate("""([clip, n]) => window.motion(clip, n)""", [c, n]), .05) for c, n in (('stand', 90), ('twist', 240), ('legs', 240), ('bow', 240), ('spin', 270))]; b.close(); AP = None; Dg = np.diag([-1.0, 1, -1])
+    from mmdview import MMD
+    info = pickle.load(open('build/pmx_info.pkl', 'rb')); name = {b['src']: b['name'] for b in info['bones'] if b['src']}; b = MMD('/pmx/all.vmd', True); KM = pmx.KM
+    js = """([n, dt]) => { const o = []; for (let i = 0; i < n; i++) { window.helper.update(1 / 30); if (i % dt) continue; window.mesh.updateMatrixWorld(true); const s = window.mesh.skeleton, r = {}; s.bones.forEach((q, j) => { r[q.name] = q.matrixWorld.clone().multiply(s.boneInverses[j]).elements.slice(); }); o.push(r); } return o; }"""
+    v = pickle.load(open('build/vmd_info.pkl', 'rb')); fr = b.pg.evaluate(js, [v['n'], 3]); b.close(); at = v['at'] + [('', v['n'])]; parts = [(p, fr[i // 3:j // 3], .1) for (p, i), (_, j) in zip(at, at[1:])]; AP = rig.pose(K, rig.arm_pose(K, pmx.DOWN))
     for lab, fr, dt in parts:
         o = []
         for r in fr:
             M = np.tile(np.eye(4), (len(K.bones), 1, 1))
             for i, q in enumerate(K.bones):
                 e = r.get(name.get(q.name, ''))
-                if e is not None: m = np.array(e).reshape(4, 4).T; M[i][:3, :3] = Dg @ m[:3, :3] @ Dg; M[i][:3, 3] = Dg @ m[:3, 3] / KM
-                if AP is not None: M[i] = M[i] @ np.vstack([AP[i][:3], [0, 0, 0, 1]])
+                if e is not None: m = np.array(e).reshape(4, 4).T; M[i][:3, :3] = m[:3, :3]; M[i][:3, 3] = m[:3, 3] / KM
+                M[i] = M[i] @ np.vstack([AP[i][:3], [0, 0, 0, 1]])
             o.append(M)
         yield lab, o, dt
 

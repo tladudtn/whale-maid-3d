@@ -31,10 +31,10 @@ PATHS = ('Body', 'Face')                                      # VRM Converter �
 
 
 def clip(name, on):
-    """표정 클립: 표정에 쓰는 변형을 빠짐없이 적음 (Write Defaults 를 쓰지 않아도 앞 표정이 남지 않음). on: {변형: 세기}, None 이면 빈 클립"""
+    """표정 클립: 표정에 쓰는 변형을 빠짐없이 적음 (Write Defaults 를 쓰지 않아도 앞 표정이 남지 않음). on: {변형: 세기}"""
     cur, bind = '', ''
     for p in PATHS:
-        for s in SHAPES if on is not None else ():
+        for s in SHAPES:
             cur += f'''  - curve:
       serializedVersion: 2
       m_Curve:
@@ -230,8 +230,7 @@ AnimatorStateMachine:
   serializedVersion: 6
   m_ObjectHideFlags: 1
 {OBJ}  m_Name: {name}
-  m_ChildStates:
-{ch}  m_ChildStateMachines: []
+''' + (f'  m_ChildStates:\n{ch}' if ch else '  m_ChildStates: []\n') + '''  m_ChildStateMachines: []
 ''' + (f'  m_AnyStateTransitions:\n{a}' if a else '  m_AnyStateTransitions: []\n') + f'''  m_EntryTransitions: []
   m_StateMachineTransitions: {{}}
   m_StateMachineBehaviours: []
@@ -242,7 +241,7 @@ AnimatorStateMachine:
   m_DefaultState: {{fileID: {default}}}
 '''))
         return i
-    empty = state('empty', 'Empty', one('Empty.anim'), [], 0); base = machine('base', 'Base Layer', [(empty, 300, 120)], [], empty)
+    base = machine('base', 'Base Layer', [], [], 0)      # 비워 둔 첫 층. 빈 클립을 든 상태를 두면 SDK 가 'Write Defaults 를 끈 상태의 클립이 비었음' 경고를 냄
     neutral = state('neutral', 'Neutral', one('Face_Neutral.anim'), [tracking('neutral', 1, 1)], 0); kids = [(neutral, 420, 20)]
     free = [('FaceLock', EQUALS, 0), ('FaceGesture', IF, 0), ('UserFaceTracking', IFNOT, 0)]
     for k, (n, key, _, g, eye) in enumerate(FACES):
@@ -318,7 +317,7 @@ def params():
 
 def files():
     """{이름: 내용}"""
-    F = {f'Face_{k}.anim': clip('Face_' + k, FULL[k]) for _, k, *_ in FACES}; F.update({f'Face_{k}_Talk.anim': clip(f'Face_{k}_Talk', TALK[k]) for _, k, *_ in FACES if FULL[k] != TALK[k]}); F['Face_Neutral.anim'] = clip('Face_Neutral', {}); F['Empty.anim'] = clip('Empty', None); F['WhaleMaid_FX.controller'] = controller(); F['WhaleMaid_Parameters.asset'] = params()
+    F = {f'Face_{k}.anim': clip('Face_' + k, FULL[k]) for _, k, *_ in FACES}; F.update({f'Face_{k}_Talk.anim': clip(f'Face_{k}_Talk', TALK[k]) for _, k, *_ in FACES if FULL[k] != TALK[k]}); F['Face_Neutral.anim'] = clip('Face_Neutral', {}); F['WhaleMaid_FX.controller'] = controller(); F['WhaleMaid_Parameters.asset'] = params()
     t = [(LABEL[e], 'toggle', 'FaceLock', n) for n, _, e, *_ in FACES]
     F['WhaleMaid_Menu.asset'] = menu('WhaleMaid_Menu', [('표정', 'menu', 'WhaleMaid_Menu_Face.asset'), ('손동작으로 표정 바꾸기', 'toggle', 'FaceGesture', 1), ('이모트', 'menu', 'WhaleMaid_Menu_Emote.asset')])
     F['WhaleMaid_Menu_Face.asset'] = menu('WhaleMaid_Menu_Face', t[:7] + [('더 보기', 'menu', 'WhaleMaid_Menu_Face2.asset')]); F['WhaleMaid_Menu_Face2.asset'] = menu('WhaleMaid_Menu_Face2', t[7:])

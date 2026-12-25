@@ -58,22 +58,20 @@ if __name__ == '__main__':
             js = """([n, dt]) => { const o = []; for (let i = 0; i < n; i++) { window.helper.update(1 / 30); if (i % dt) continue; window.mesh.updateMatrixWorld(true); const s = window.mesh.skeleton, r = {}; s.bones.forEach((q, j) => { r[q.name] = q.matrixWorld.clone().multiply(s.boneInverses[j]).elements.slice(); }); o.push(r); } return o; }"""
             v = pickle.load(open('build/vmd_info.pkl', 'rb')); fr = b.pg.evaluate(js, [v['n'], 3]); b.close(); at = v['at'] + [('', v['n'])]
             parts = [(p, fr[i // 3:j // 3], .1) for (p, i), (_, j) in zip(at, at[1:])]
+            AP = rig.pose(C.K, rig.arm_pose(C.K, pmx.DOWN))      # MMD 의 기본 자세는 팔을 40도 내린 자세
         else:
-            from vrmview import VRM
-            import human
-            name = {q.name: human.bone_name(q.name) for q in C.K.bones}; KM = human.KV; b = VRM()
-            parts = [(c, b.pg.evaluate("""([clip, n]) => window.motion(clip, n)""", [c, n]), .05) for c, n in (('stand', 90), ('twist', 240), ('legs', 240), ('bow', 240), ('spin', 270))]; b.close()
-        AP = rig.pose(C.K, rig.arm_pose(C.K, pmx.DOWN)) if mode == 'mmd' else None
-        Dg = np.diag([-1.0, 1, -1]) if mode == 'vrm' else np.eye(3)
+            from vrmview import moves
+            parts = moves(C.K)
         for lab, fr, dt in parts:
             res = []
             for r in fr:
+                if mode == 'vrm': res.append(C.run(r)); continue
                 M = np.tile(np.eye(4), (len(C.K.bones), 1, 1))
                 for i, q in enumerate(C.K.bones):
                     e = r.get(name.get(q.name, ''))
                     if e is not None:
-                        m = np.array(e).reshape(4, 4).T; M[i][:3, :3] = Dg @ m[:3, :3] @ Dg; M[i][:3, 3] = Dg @ m[:3, 3] / KM
-                    if AP is not None: M[i] = M[i] @ np.vstack([AP[i][:3], [0, 0, 0, 1]])      # MMD 의 기본 자세는 팔을 40도 내린 자세
+                        m = np.array(e).reshape(4, 4).T; M[i][:3, :3] = m[:3, :3]; M[i][:3, 3] = m[:3, 3] / KM
+                    M[i] = M[i] @ np.vstack([AP[i][:3], [0, 0, 0, 1]])
                 res.append(C.run(M))
             show(lab, res, dt)
     if mode != 'pose': print('뚫린 장면 합계', tot)

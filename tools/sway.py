@@ -54,16 +54,13 @@ def mmd():
 
 
 def vrm():
-    from vrmview import VRM
-    import human
-    b = VRM(); T = np.array([rig.W3(K.bones[K.id[t]].tail) for t in TIP]); C = K.head[K.id['chest']]; D = np.diag([-1.0, 1, -1]); out = {}
-    for c, n in (('stand', 90), ('twist', 240), ('legs', 240), ('bow', 240), ('spin', 270)):
-        X = []
-        for r in b.pg.evaluate("([c, n]) => window.motion(c, n)", [c, n]):
-            def go(name, p): m = np.array(r[human.bone_name(name)]).reshape(4, 4).T; return D @ (m[:3, :3] @ (D @ p * human.KV) + m[:3, 3]) / human.KV
-            m = np.array(r[human.bone_name('head')]).reshape(4, 4).T; R = D @ m[:3, :3] @ D; c0 = go('head', K.head[K.id['head']]); X.append([R.T @ (go(t, p) - c0) for t, p in zip(TIP, T)])      # 머리에서 본 자리: 관성으로 뒤처지는 몫만
-        out[c] = stat(np.array(X) * 100, .05)
-    b.close(); return out
+    """줄인 뼈대(lean.py)의 사슬마다 끝 뼈 자리를 머리에서 봄: 관성으로 뒤처지는 몫만"""
+    import lean
+    from vrmview import moves
+    tip = [(names[-1], at[-1]) for _, parent, chains in lean.groups(K) for names, at in chains if K.bones[K.id[names[0]]].kind == 'hair']; H = K.id['head']; h = K.head[H]; out = {}; keep = TIP[:]; TIP[:] = [n for n, _ in tip]
+    for clip, F, dt in moves(K):
+        X = [[M[H][:3, :3].T @ (M[K.id[n]][:3, :3] @ p + M[K.id[n]][:3, 3] - M[H][:3, :3] @ h - M[H][:3, 3]) for n, p in tip] for M in F]; out[clip] = stat(np.array(X) * 100, dt)
+    TIP[:] = keep; return out
 
 
 def show(r, base=None):

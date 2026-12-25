@@ -1,4 +1,4 @@
-"""검사를 한꺼번에 돌리고 기준(checks/baseline = v5.2 의 결과)과 달라진 줄만 보여 줌. 전체 결과는 build/check/<이름>.txt
+"""검사를 한꺼번에 돌리고 기준(checks/baseline = v5.3 의 결과)과 달라진 줄만 보여 줌. 전체 결과는 build/check/<이름>.txt
 python checks/run.py                모두
 python checks/run.py closed page    고른 것만
 python checks/run.py --save [이름]   지금 결과를 새 기준으로 (모양을 일부러 바꿔 숫자가 달라졌을 때)
@@ -34,7 +34,10 @@ CHECKS = {                                                   # 이름: (설명, 
     'ribbon_mmd': ('리본-옷 (MMD)', [py('checks/pierce_ribbon.py mmd build/light.pkl')], [], None),
     'ribbon_vrm': ('리본-옷 (VRM)', [py('checks/pierce_ribbon.py vrm build/lite.pkl')], [], None),
     'limbs': ('팔다리-옷 (웹)', [py('checks/pierce_all.py')], [], None),
-    'unity': ('유니티 묶음, FBX', [['bash', 'checks/unity_refs.sh'], py(f'src/unitypkg.py {W}/face.unitypackage'), py(f'checks/unity_package.py {W}/face.unitypackage'), py('checks/unity_fx.py'), py('checks/fbx_keys.py')], [(r'모델에 없는 것 없음', 1), (r'^문제 0$', 1), (r'어긋남 0 ', 1), (r'이름 차이 없음', 1)], None),
+    'legs_vrm': ('다리·안감·프릴-치마 (VRM)', [py('checks/pierce_legs.py')], [(r'^합계 \d+ 장면: 다리 0,', 1), (r'^밑단 위로 나온 프릴 없음$', 1)], None),
+    'settle': ('흔들림이 제자리로 돌아오는지 (VRM)', [py('checks/settle.py')], [(r'^못 돌아온 사슬 없음$', 1)], None),
+    'rank': ('VRChat 성능 등급', [py('checks/vrcrank.py')], [(r'^PC 등급 (Excellent|Good) 이상$', 1)], None),
+    'unity': ('유니티 묶음, FBX', [['bash', 'checks/unity_refs.sh'], py(f'src/unitypkg.py {W}/face.unitypackage'), py(f'checks/unity_package.py {W}/face.unitypackage'), py('checks/unity_fx.py'), py('checks/fbx_keys.py')], [(r'모델에 없는 것 없음', 1), (r'^문제 0$', 1), (r'어긋남 0 ', 1), (r'빈 클립을 든 상태 없음', 1), (r'이름 차이 없음', 1)], None),
 }
 NOISE = re.compile(r'GL Driver|^LOG|404|agent-proxy|DeprecationWarning')
 NUM = re.compile(r'-?\d+(?:,\d{3})*(?:\.\d+)?')

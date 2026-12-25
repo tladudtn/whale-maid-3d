@@ -112,11 +112,18 @@ def unwrap(cs, size, pad=5):
         A.generate(co, po)
         return A, info
 
-    A, info = run(cs)
-    for most in (800.0, 400.0):                              # 치마 한 바퀴를 도는 프릴이 한 줄로 길게 펼쳐지면 그림이 몇 배로 커짐. 그럴 때만 조각의 둘레를 제한해 나눠 펼침 (보통은 1.2~1.3배)
-        if max(A.width, A.height) <= size * 1.3: break
+    def blur(A, info):
+        """심하게 찌그러져 그림이 흐려질 면의 넓이 (px²): 그림의 촘촘함이 보통의 절반도 안 되는 면"""
+        n = 0
+        for i, (c, _, u, k) in enumerate(info):
+            vm, f, uv = A[i]; f = f.astype(int); area = lambda x: np.linalg.norm(np.cross(x[f][:, 1] - x[f][:, 0], x[f][:, 2] - x[f][:, 0]), axis=1); a3 = area(c.v[u[vm.astype(int)]]) * k * k; a2 = area(np.c_[uv * [A.width, A.height], np.zeros(len(uv))]); n += a3[np.sqrt(a2 / np.maximum(a3, 1e-9)) < .45 * A.texels_per_unit].sum() / 2 / k / k * 1e4
+        return n
+    # 치마 한 바퀴를 도는 프릴이 한 줄로 길게 펼쳐지면 그림이 몇 배로 커지거나(보통은 1.2~1.3배), 그 조각만 찌그러져 주름 그늘이 흐려짐. 그럴 때만 조각의 둘레를 제한해 나눠 펼침
+    score = lambda A, info: (max(A.width, A.height) > size * 1.3, blur(A, info) > 2500, max(A.width, A.height)); A, info = run(cs)
+    for most in (800.0, 400.0):
+        if not any(score(A, info)[:2]): break
         B = run(cs, most=most)
-        if max(B[0].width, B[0].height) < max(A.width, A.height): A, info = B
+        if score(*B) < score(A, info): A, info = B
     out = []
     for i, (c, bad, u, k) in enumerate(info):
         vm, f, uv = A[i]
@@ -133,7 +140,7 @@ def unwrap(cs, size, pad=5):
             vm, uv = np.concatenate([vm, u2[:, 0]]), np.concatenate([uv, uv[u2[:, 1]]])
         out.append(take(c, vm, f, uv))
     ut = A.utilization; ut = ut[0] if hasattr(ut, '__len__') else ut
-    print(f'  펼친 조각 {A.chart_count}, 크기 {A.width}x{A.height}, 채움 {ut:.2f}, 장수 {A.atlas_count}, 바늘 면 {sum(int(b.sum()) for _, b, _, _ in info)}')
+    print(f'  펼친 조각 {A.chart_count}, 크기 {A.width}x{A.height}, 채움 {ut:.2f}, 장수 {A.atlas_count}, 바늘 면 {sum(int(b.sum()) for _, b, _, _ in info)}, 흐린 넓이 {blur(A, info):.0f}px²')
     if max(A.width, A.height) > size * 1.8:
         raise ValueError('펼치기 실패: 지나치게 늘어난 조각이 있음')
     return out
