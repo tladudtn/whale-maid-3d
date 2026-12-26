@@ -78,4 +78,5 @@ window.shot = ({ dir = [0, 0, 1], center = [0, 10, 0], height = 23, w = 700, h =
   if (hull) { hull.visible = outline; EDGE.value.set(w, h, h / 800 * 2.0); r.render(scene, cam); } else (outline ? fx : r).render(scene, cam); return r.domElement.toDataURL('image/png');
 };
 window.where = (names) => names.map((n) => { const b = mesh.skeleton.bones.find((x) => x.name === n); const v = new THREE.Vector3(); b.getWorldPosition(v); return [n, ...v.toArray().map((x) => +x.toFixed(2))]; });
+window.THREE = THREE; window.scene = scene; window.hullOf = () => hull;      // 사진 도구(tools/flip.py)가 몸 대신 그릴 도형을 더할 때 씀
 window.ready = true;

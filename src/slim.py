@@ -250,6 +250,7 @@ def poke(A, B, V0=None, V1=None, up=.03):
     loc, ri, ti = RB.intersects_location(o[c], d[c], multiple_hits=True); s = np.linalg.norm(loc - o[c][ri], axis=1); own = (OB[ti] == OA[i[c]][ri]) & ((NB[ti] * d[c][ri]).sum(1) < 0) & (s < up * 2)
     first = np.full(len(c), 9.0); np.minimum.at(first, ri[own], s[own]); h = np.full(len(c), 9.0); np.minimum.at(h, ri, s); w = (first < 8) & (first - h > 1.5e-4)
     loc, ri, ti = RA.intersects_location(p[i[c]] + d[c] * 1e-4, d[c], multiple_hits=True); s = np.linalg.norm(loc - p[i[c]][ri], axis=1); same = OA[ti] == OB[f[c]][ri]; g = np.full(len(c), 9.0); np.minimum.at(g, ri[same], s[same]); w &= (g > .003) & (g < .06)      # 원래 바로 밑에 있던 면이 올라온 것만 (맞닿아 만나는 금과, 옆 가장자리가 조금 옮겨 앉은 것은 뺌)
+    (ha, sa), (hb, sb) = limbs(A), limbs(B); x, y = FA[i[c], 0], FB[f[c], 0]; w &= ~((ha[x] & ~(hb | sb)[y]) | (hb[y] & ~(ha | sa)[x]))      # 손과 소매 아닌 것의 짝은 세지 않음 (nudge 와 같음)
     q = c[w]; mine, his = np.abs(up - first[w]), np.abs(up - h[w] + g[w]); k = .8 * g[w] / np.maximum(mine + his, 1e-9); return OA[i[q]], p[i[q]], OB[f[q]], p[i[q]] + d[q] * g[w][:, None], np.c_[mine * k, his * k]
 
 
@@ -263,7 +264,7 @@ def nudge(A, B, ids, poses, cap, rounds=14, margin=.0012, say=False):
     mates_ = np.full(len(b0), -1); [mates_.__setitem__(slice(at[k], at[k + 1]), np.where(m.pal >= 0, m.pal + at[k], -1)) for k, m in enumerate(B) if getattr(m, 'pal', None) is not None]
     thick = np.zeros(len(b0)); k = np.nonzero(mates_ >= 0)[0]; g = b0[k] - b0[mates_[k]]; l = np.linalg.norm(g, axis=1); k, g, l = k[l > 1e-4], g[l > 1e-4], l[l > 1e-4]; ok = (g * N[k]).sum(1) > .2 * l; k, g, l = k[ok], g[ok], l[ok]
     N = N.copy(); N[k] = g / l[:, None]; thick[k] = l        # 얇은 천은 두께 방향으로만 밈 (가장자리 점의 법선은 옆을 향해, 그대로 밀면 윤곽이 들쭉날쭉해짐). thick: 처음 두께
-    tris = [None] + [q for q in poses]; b = b0.copy(); hist = []
+    tris = [None] + [q for q in poses]; b = b0.copy(); hist = []; hand, sleeve = limbs(B); alone = lambda i, j: (hand[FB[i, 0]] & ~(hand | sleeve)[FB[j, 0]]) | (hand[FB[j, 0]] & ~(hand | sleeve)[FB[i, 0]])      # 손과 소매 아닌 것의 짝
     ray = lambda v, f: RayMeshIntersector(trimesh.Trimesh(v, f, process=False)); tops = {}; K = len(A)
     for it in range(rounds):
         D = np.zeros(len(b)); n = 0
@@ -280,7 +281,7 @@ def nudge(A, B, ids, poses, cap, rounds=14, margin=.0012, say=False):
             for j in od[::-1]: fh[ri[j]], sh[ri[j]] = j, s[j]
             for j in od[::-1]:
                 if mine[j]: fm[ri[j]], sm[ri[j]] = j, s[j]
-            y = c * K + OB[ti[np.maximum(fh, 0)]]; j = np.minimum(np.searchsorted(key, y), len(key) - 1); gap = np.where(key[j] == y, g[j], 9.0) if len(key) else np.full(len(c), 9.0); q = np.nonzero((fm >= 0) & (sm < 8) & (sm - sh > 1.5e-4) & (gap > .003) & (gap < .06))[0]; n += len(q)      # 원래 바로 밑에 있던 면이 올라온 것만
+            y = c * K + OB[ti[np.maximum(fh, 0)]]; j = np.minimum(np.searchsorted(key, y), len(key) - 1); gap = np.where(key[j] == y, g[j], 9.0) if len(key) else np.full(len(c), 9.0); q = np.nonzero((fm >= 0) & (sm < 8) & (sm - sh > 1.5e-4) & (gap > .003) & (gap < .06) & ~alone(ti[np.maximum(fm, 0)], ti[np.maximum(fh, 0)]))[0]; n += len(q)      # 원래 바로 밑에 있던 면이 올라온 것만. 손은 소매 말고는 어떤 천 속에도 있지 않으므로, 어떤 자세에서 치마에 닿았다고 손가락을 밀면 안 됨
             for (j, sg) in ((fm, 1.0), (fh, -1.0)):
                 e = j[q]; T = FB[ti[e]]; P = loc[e]; ok = ~fixed[OB[ti[e]]]; oth = fixed[OB[ti[(fh if sg > 0 else fm)[q]]]]; amt = (sm[q] - sh[q] + margin) * np.where(oth, 1.0, .5) * ok
                 bc = bary(P, vb[T[:, 0]], vb[T[:, 1]], vb[T[:, 2]]); al = -(nb[T] * d[c[q]][:, None]).sum(2); bc = bc * (np.abs(al) > .25); den = (bc ** 2 * np.abs(al)).sum(1); mv = np.where(den[:, None] > 1e-6, bc / np.maximum(den, 1e-6)[:, None], 0) * (amt * sg)[:, None] * np.sign(al)
@@ -294,6 +295,12 @@ def nudge(A, B, ids, poses, cap, rounds=14, margin=.0012, say=False):
         i = np.nonzero(k)[0]; j = mates_[i]; g = thick[i] * .6 - ((b[i] - b[j]) * N[i]).sum(1); f = (thick[i] > 0) & (g > 0); b[i[f]] += N[i[f]] * (g[f] * .5)[:, None]      # 두께가 6할 아래로 눌리면 두 겹을 다시 벌림 (앞뒤 면이 뒤집히지 않게)
     for k, m in enumerate(B): m.v = b[at[k]:at[k + 1]].copy()
     return hist
+
+
+def limbs(B):
+    """(손의 점, 소매의 점): 뼈 무게로 가름"""
+    import rig
+    K = rig.Skin(); nm = [b.name.split('.')[0].rstrip('123') for b in K.bones]; own = lambda *n: np.isin(nm, n); H, S = own('hand', 'thumb', 'index', 'middle', 'ring', 'little'), own('arm', 'elbow'); f = lambda q: np.concatenate([(m.bw * q[m.bi]).sum(1) > .5 for m in B]); return f(H), f(S)
 
 
 def bary(p, a, b, c):

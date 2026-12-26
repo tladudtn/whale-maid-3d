@@ -119,7 +119,7 @@ def spread(R, k, side=(1, 1)):
 def pose(R, shift, feet, m=None, knee=None):
     """시간 함수로 적은 자세 -> Pose. feet: {1/-1: (옮김, 숙임 각도, 좌우 각도)}"""
     n = {1: '.L', -1: '.R'}
-    return Pose(R, shift, {n[s]: np.array(f[0], float) for s, f in feet.items()}, {n[s]: ry(f[2] if len(f) > 2 else 0) @ rx(f[1]) for s, f in feet.items()}, {n[s]: unit(np.array((knee or {}).get(s, (.06 * s, 0, 1)), float)) for s in feet}, m)
+    return Pose(R, shift, {n[s]: np.array(f[0], float) for s, f in feet.items()}, {n[s]: ry(f[2] if len(f) > 2 else 0) @ rx(f[1]) for s, f in feet.items()}, {n[s]: unit(np.cross([0, 1.0, 0], np.array((knee or {}).get(s, (.06 * s, 0, 1)), float))) for s in feet}, m)
 
 
 def soft(t, a, b):
@@ -187,7 +187,7 @@ def upright(T, ps, a, b, ground=(.75, .50, .45, .40, .34), air=.85, tuck=.45):
         for s, v in p.A.items():                             # 발목: 골반에서 본 자리를 쉬는 자리 쪽으로 되돌림
             r0 = (M_foot(T, s) - T.P('hips')) / rig.SXY; q = r0 + v - p.shift; A[s] = v + (N['hips'] @ r0 - q) * tuck * w
         # 땅에서 몸을 세운 만큼 뒤로 뺀 골반도 되돌림
-        out.append(Pose(R, p.shift * [1, 1, 1 - .5 * (1 - w)], A, p.F, p.N, p.m))
+        out.append(Pose(R, p.shift * [1, 1, 1 - .5 * (1 - w)], A, p.F, {s: N['hips'] @ G['hips'].T @ v for s, v in p.N.items()}, p.m))      # 무릎의 축도 골반을 따라 돌림
     return out
 
 
@@ -242,7 +242,7 @@ def make(M):
     stand = [idle(M, i / FPS) for i in range(int(8 * FPS))]
     put('idle', '서 있기', stand)
     put('walk', '걷기', face(T.take('walk-female', 38, stride=(.95, 1.0, .82), hips=(.7, 1, 1), spread=13, head=.9, pelvis=.24), lambda t: {'smile_wide': .4, 'eye_fun': .15}), wind=.16)
-    put('run', '달리기', face(T.take('run-female', 23, stride=(.8, .72, .66), hips=(.6, .8, .8), spread=9, torso=.85, head=.95, pelvis=.32), lambda t: {'mouth_laugh': .55, 'brow_up': .25}), wind=.75)
+    put('run', '달리기', face(T.take('run-female', 23, stride=(.8, .72, .66), hips=(.6, .8, .8), spread=16, torso=.85, head=.95, pelvis=.32), lambda t: {'mouth_laugh': .55, 'brow_up': .25}), wind=.75)
     # 왼쪽 -> 제자리 -> 오른쪽 -> 제자리: 돌 때 꼬리·머리카락·치마가 늦게 따라옴
     kw = dict(stride=(.9, 1, .85), spread=13, loop=False); L, R_ = neutral(T, T.take('turn-left-90', **kw), 90), neutral(T, T.take('turn-left-90', flip=True, **kw), -90)
     seq = join([L + hold(L[-1], 14), turned(R_, 90) + hold(turned(R_[-1:], 90)[0], 14), R_ + hold(R_[-1], 14), turned(L, -90) + hold(turned(L[-1:], -90)[0], 14)], 8)
@@ -303,10 +303,35 @@ def thin(v, tol, dist):
     return sorted(keep)
 
 
+def apart(v, tol, dist):
+    """thin 과 같지만 열쇠 사이를 늘 2프레임 넘게 둠. MMD 는 바로 다음 프레임에 열쇠가 있으면 사이를 잇지 않고 한 번에 건너뛰므로,
+    빠르게 도는 몸통이 계단처럼 끊기고 거기에 매달린 치마·꼬리·머리카락이 튐"""
+    n = len(v); i = list(range(0, n, 2)); i = i if i[-1] == n - 1 else i[:-1] + [n - 1]; return [i[k] for k in thin(np.asarray(v)[i], tol, dist)]
+
+
 def slerp_err(a, b, u, x):
     b = b if a @ b >= 0 else -b; c = min(a @ b, 1.0); t = np.arccos(c)
     q = a * (1 - u) + b * u if t < 1e-4 else (a * np.sin(t * (1 - u)) + b * np.sin(t * u)) / np.sin(t)
     return np.degrees(2 * np.arccos(min(abs(q / np.linalg.norm(q) @ x), 1.0)))
+
+
+TRUNK = ('センター', '下半身', '上半身', '上半身2', '首', '頭', '尻尾元')      # 흔들리는 것이 매달린 뼈
+
+
+def aside(M, S_, clear=.06):
+    """꼬리 뿌리(尻尾元) 뼈의 회전: 뒤로 찬 다리를 꼬리가 옆으로 비키는 만큼 (페이지의 Rig.aside 와 같은 셈). 물리만으로는 다리가 꼬리를 세게 쳐서 치마까지 튐"""
+    from scipy.ndimage import gaussian_filter1d
+    P, F_ = M.P, rig.TAIL_F; o = P('tail1'); T = [(P(f'tail{k}') * (1 - u) + P(f'tail{k + 1}') * u, float(body.TAIL_R(F_[k - 1] * (1 - u) + F_[k] * u)) / 100) for k in (2, 3, 4) for u in (0, .5)]; ax = unit(np.cross(P('tail3') - P('tail2'), np.array([1.0, 0, 0]))); need = np.zeros((len(S_), 2))
+    for i, (R, _, _) in enumerate(S_):                       # 모두 골반에서 본 자리
+        for g, s in ((0, '.L'), (1, '.R')):
+            A = R['leg' + s]; B = A @ R['knee' + s]; C = B @ R['foot' + s]; k = P('leg' + s) + A @ (P('knee' + s) - P('leg' + s)); f = k + B @ (P('foot' + s) - P('knee' + s)); t = f + C @ (P('toe' + s) - P('foot' + s)); side = 1 - 2 * g
+            for a, b, r in ((k, f, .29), (f, t, .33)):
+                for u in np.linspace(0, 1, 5):
+                    c = a * (1 - u) + b * u
+                    for p, w in T:
+                        d = p - c; q = (r + w + clear) ** 2 - d @ d + d[0] ** 2
+                        if q > 0: need[i, g] = max(need[i, g], np.arctan2(max(np.sqrt(q) + d[0] * side, 0), np.linalg.norm(p - o)))
+    a = np.clip(need[:, 1] - need[:, 0], -.6, .6); a = gaussian_filter1d(a, 1.0); return [rig.rot(ax, float(np.degrees(x))) for x in a]
 
 
 def to_vmd(M, S_):
@@ -327,13 +352,14 @@ def to_vmd(M, S_):
             hip = P('hips') + sh + rel['hips'] @ (P('leg' + s) - P('hips')); knee = hip + rel['leg' + s] @ (P('knee' + s) - P('leg' + s)); foot = knee + rel['knee' + s] @ (P('foot' + s) - P('knee' + s))
             pos.setdefault(j + '足ＩＫ', []).append(mv(foot - P('foot' + s))); rot.setdefault(j + '足ＩＫ', []).append(lh(rel['foot' + s]))
         for k, v in MORPH_JP.items(): mor.setdefault(v, []).append(float(np.clip(mo.get(k, 0), 0, 1)))
+    rot['尻尾元'] = [lh(r) for r in aside(M, S_)]
     F_, Mo = [], []; zero = np.zeros(3)
     for n, q in rot.items():
         q = np.array(q)
         for i in range(1, len(q)):
             if q[i] @ q[i - 1] < 0: q[i] *= -1
-        p = np.array(pos.get(n, [zero] * len(q))); leg = n[1:] in ('足', 'ひざ', '足首', '足ＩＫ')
-        ks = set(thin(q, .25 if leg else .4, slerp_err)) | (set(thin(p, .012, lambda a, b, u, x: np.linalg.norm(a * (1 - u) + b * u - x))) if n in pos else set())
+        p = np.array(pos.get(n, [zero] * len(q))); leg = n[1:] in ('足', 'ひざ', '足首', '足ＩＫ'); pick = apart if n in TRUNK else thin
+        ks = set(pick(q, .25 if leg else .4, slerp_err)) | (set(pick(p, .012, lambda a, b, u, x: np.linalg.norm(a * (1 - u) + b * u - x))) if n in pos else set())
         F_ += [(n, i, p[i], q[i]) for i in sorted(ks)]
     for n, v in mor.items():
         if max(v) > 0: Mo += [(n, i, v[i]) for i in thin(v, .02, lambda a, b, u, x: abs(a * (1 - u) + b * u - x))]

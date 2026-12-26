@@ -92,7 +92,9 @@ def bone_table(K, M):
     chain([f'bang{i + 1}' for i in range(2)], lambda i: f'前髪中{i + 1}', lambda i: f'bangs center{i + 1}', '頭')
     chain([f'ahoge{i + 1}' for i in range(3)], lambda i: f'アホ毛{i + 1}', lambda i: f'ahoge{i + 1}', '頭')
     chain([f'skirt5_{i + 1}' for i in range(3)], lambda i: f'後スカート{i + 1}', lambda i: f'skirt back{i + 1}', '下半身')
-    chain([f'tail{i + 1}' for i in range(6)], lambda i: f'尻尾{i + 1}', lambda i: f'tail{i + 1}', '下半身')
+    # 꼬리의 뿌리. 보통은 하반신과 똑같이 움직이고, 함께 든 동작 파일만 열쇠를 넣어 뒤로 찬 다리를 옆으로 비킴 (motion.aside)
+    add('尻尾元', 'tail base', '下半身', at('tail1'), tail='尻尾1')
+    chain([f'tail{i + 1}' for i in range(6)], lambda i: f'尻尾{i + 1}', lambda i: f'tail{i + 1}', '尻尾元')
     # 허리 리본: 매듭은 벨트가 휘는 만큼만 가슴을 따라 돌고(회전 부여), 고리는 통째로, 늘어진 꼬리는 세 마디로 움직임
     add('腰リボン', 'waist ribbon', '上半身', at('bow0'), tail=at('bow0', True) - at('bow0'), src='bow0', soft=True, give=('上半身2', round(rig.BOW_TIE, 4)))
     for s, j, e in side:
@@ -234,6 +236,8 @@ def physics(B_, K):
         rigid(j + '胸', '上半身2', 0, (95 * px_, 0, 0), P(72 * s, 405, 912), (0, 0, 0), CHEST)
         rigid(j + '胸リボン', '上半身2', 0, (24 * px_, 0, 0), P(22 * s, 381, 802), (0, 0, 0), CHEST)      # 가슴 리본의 두 날개
     rigid('下半身', '下半身', 0, (54 * px_, 0, 0), P(0, 610, 852), (0, 0, 0), LEG)
+    rigid('尻尾元', '尻尾元', 0, (4 * px_, 0, 0), pos('尻尾1'), (0, 0, 0), SOFT)      # 꼬리 첫 마디를 매다는 자리
+
     for j in '左右':
         rigid(j + '肩', j + '肩', 0, (24 * px_, 0, 0), pos(j + '腕'), (0, 0, 0), BODY)
         capsule(j + '腕', j + '腕', pos(j + '腕'), pos(j + 'ひじ'), 24 * px_, group=ARM)
@@ -279,7 +283,7 @@ def physics(B_, K):
             u = unit(tail(ns[-1]) - pos(n)); o = tail(ns[-1]) - c; o[1] = 0; inn, out = (1.0, 4.0) if i == 0 else (1.2, 6.0); lim.append(((inn, out) if u @ unit(o) > 0 else (out, inn)) + ((1.0, 2.5) if i == 0 else (1.5, 4.0)))
         soft(ns, '頭', 9, SOFT, .12, (.88, .985), lim, 60, fade=.7)
     soft([f'アホ毛{i}' for i in (1, 2, 3)], '頭', 4, SOFT, .1, (.82, .98), (.5, 3.0, .9, 1.7), 60, fade=.5)
-    soft([f'尻尾{i}' for i in range(1, 7)], '下半身', 26, TAIL, 1.5, (.97, .98), (.4, 7, 4, 12.5), 100, first=(.3, 3, 1.6, 4), fade=.45, ball=[1.10 * float(body.TAIL_R((x + y) / 2)) for x, y in zip(rig.TAIL_F[:4], rig.TAIL_F[1:5])])     # 끝으로 갈수록 가볍게 (무거우면 처짐)
+    soft([f'尻尾{i}' for i in range(1, 7)], '尻尾元', 26, TAIL, 1.5, (.97, .98), [(.3, 3, 1.6, 4)] + [(.4, u, 4, w) for u, w in ((5, 10), (3, 9), (2, 9), (2, 9), (2, 9))], 100, fade=.45, ball=[1.265 * float(body.TAIL_R((x + y) / 2)) for x, y in zip(rig.TAIL_F[:4], rig.TAIL_F[1:5])])     # 끝으로 갈수록 가볍게 (무거우면 처짐). 위로는 끝으로 갈수록 덜 말림 (지느러미가 치마 밑단에 닿지 않게). 공은 살보다 굵게: 치마의 프릴이 살에 닿기 전에 밀려남
     for u in '左右':
         soft([u + '尾びれ'], '尻尾6', 7, SOFT, .015, (.6, .95), (1.5, 9, 4, 8), 60)
     # 치마: 바깥으로는 크게, 안으로는 조금만 들어가는 판 + 옆 사슬끼리 한 바퀴 이어서 천처럼. 꼬리가 안에서 밀면 밀려남
@@ -293,7 +297,7 @@ def physics(B_, K):
             w = [30, 38, 46][i - 1] * px_ * (.72 if rear else 1)      # 뒤쪽 세 사슬은 간격이 좁음
             ln = np.linalg.norm(q - p)
             rigid(n, n, 1, (w, ln * .46, 1.6 * px_), (p + q) / 2, euler(q - p, yaw_m), SKIRT, mass=[1.0, .8, .6][i - 1] * (.8 if rear else 1), damp=(.86, .96), kind=1)
-            out, ins = [(36, .8), (22, 1.0), (20, 1.2)][i - 1]
+            out, ins = ((36, 22, 20) if abs(a) < 90 else (24, 14, 10) if abs(a) < 140 else (20, 12, 10))[i - 1], (.8, 1.0, 1.2)[i - 1]      # 앞은 앉거나 다리를 들 때 크게 들려야 함. 옆과 뒤를 앞만큼 풀어 두면 공중제비에서 우산처럼 뒤집힘
             ins *= .4 if rear else 1
             r0 = euler(q - p, yaw_m)                         # 로컬 X = 치마 둘레 방향
             outward = np.array([np.sin(f), 0, -np.cos(f)])
@@ -531,7 +535,7 @@ def write(C, img, credit, comment):
     # 표시 틀
     G = [('Root', 'Root', 1, ['全ての親']), ('表情', 'Exp', 1, None), ('センター', 'center', 0, ['センター', 'グルーブ']), ('ＩＫ', 'IK', 0, ['左足ＩＫ', '左つま先ＩＫ', '右足ＩＫ', '右つま先ＩＫ']),
          ('体(上)', 'upper body', 0, ['上半身', '上半身2', '首', '頭', '両目', '左目', '右目']), ('腕', 'arms', 0, [j + x for j in '左右' for x in ('肩', '腕', '腕捩', 'ひじ', '手捩', '手首')]),
-         ('指', 'fingers', 0, [b['name'] for b in B_ if '指' in b['name']]), ('体(下)', 'lower body', 0, ['下半身']), ('足', 'legs', 0, [j + x for j in '左右' for x in ('足', 'ひざ', '足首', 'つま先')])]
+         ('指', 'fingers', 0, [b['name'] for b in B_ if '指' in b['name']]), ('体(下)', 'lower body', 0, ['下半身', '尻尾元']), ('足', 'legs', 0, [j + x for j in '左右' for x in ('足', 'ひざ', '足首', 'つま先')])]
     for nm, en, key in (('髪', 'hair', ('髪', 'もみあげ', 'アホ毛')), ('スカート', 'skirt', ('スカート', '腰リボン')), ('尻尾・耳', 'tail ears', ('尻尾', '尾びれ', '耳'))):
         G.append((nm, en, 0, [b['name'] for b in B_ if b['name'] in soft and any(q in b['name'] for q in key)]))
     assert sorted(x for g in G if g[3] for x in g[3]) == sorted(b['name'] for b in B_ if not b.get('hide')), '표시 틀에 빠진 뼈'

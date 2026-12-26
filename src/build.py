@@ -44,7 +44,7 @@ def shade(P, K, **how):
 if __name__ == '__main__':
     import slim, sys
     M = mats.table()
-    old = {'again', 'page'} & set(sys.argv)
+    old = 'page' in sys.argv and 'motion' not in sys.argv      # page 뒤에 motion 을 붙이면 동작도 다시 (약 16초). 안 붙이면 build/tracks.pkl 의 것을 그대로 씀
     if 'page' in sys.argv: P, K = pickle.load(open(sys.argv[2], 'rb')), rig.Skin()      # python src/build.py page build/prev_slim.pkl: 이미 줄인 파츠로 GLB 와 페이지 데이터만 (tools/prev.py 로 고친 것을 뷰어에서 볼 때). 뼈 무게는 줄이기 전에 매겨 둔 것을 씀
     elif 'again' in sys.argv: P, K = pickle.load(open('build/parts_raw.pkl', 'rb')), rig.Skin(); K.bind(P)      # 면 줄이기부터 다시 (모양은 그대로일 때)
     else: P, K = weighted(); pickle.dump(P, open('build/parts_raw.pkl', 'wb'))
@@ -65,7 +65,7 @@ if __name__ == '__main__':
         q = np.round(c['q'] * 32767).astype('<i2'); s = c['shift'].astype('<f4'); m_ = c['morph'].astype('<f4')
         clips.append(dict(id=name, label=c['label'], fps=c['fps'], n=c['n'], wind=c['wind'], bones=[K.id[b] for b in c['bones']], keys=c['keys'], at=len(blob))); blob += s.tobytes() + m_.tobytes() + q.tobytes()
         blob += b'\0' * (-len(blob) % 4)
-    page = dict(INFO, q=[*r(ctr, 6), ext], box=[r(lo), r(hi)], bones=bones, clips=clips, front=rig.front_wall(P, K), lay=rig.ribbon_lay(K), hands=handpose.page(K), poses={v: [[K.id[n], r(motion.quat(R_)), r(o_)] for n, (R_, o_) in rig.drawing_pose(v, K).items()] for v in ('front', 'side', 'back')})
+    page = dict(INFO, q=[*r(ctr, 6), ext], box=[r(lo), r(hi)], bones=bones, clips=clips, front=rig.front_wall(P, K), lay=rig.ribbon_lay(K), hands=handpose.page(K), girth=r([body.TAIL_R(t) / 100 for a, b in zip(rig.TAIL_F[1:], rig.TAIL_F[2:]) for t in (a, (a + b) / 2)], 3), poses={v: [[K.id[n], r(motion.quat(R_)), r(o_)] for n, (R_, o_) in rig.drawing_pose(v, K).items()] for v in ('front', 'side', 'back')})
     q, _ = glb.export(P, M, CREDIT, scale=1.0, quant=True, extras=page, box=(ctr, ext))
     open('out/page.glb', 'wb').write(q)
     open('build/page/model.bin', 'wb').write(gzip.compress(q, 9)); open('build/page/motion.bin', 'wb').write(gzip.compress(blob, 9))

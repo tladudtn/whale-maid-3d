@@ -8,7 +8,7 @@ import os
 import struct
 
 import numpy as np
-from scipy.ndimage import gaussian_filter1d
+from scipy.ndimage import gaussian_filter1d, median_filter
 from scipy.spatial.transform import Rotation as Ro
 
 import outfit
@@ -82,7 +82,8 @@ def damp(m, k):
 
 
 class Pose:
-    """R: 부모 기준 회전(몸통·팔·발끝), shift: 골반 이동(px), A: 발목 자리(px, 쉬는 자리에서 옮긴 양), F: 발의 월드 회전, N: 무릎이 향하는 쪽, m: 표정"""
+    """R: 부모 기준 회전(몸통·팔·발끝), shift: 골반 이동(px), A: 발목 자리(px, 쉬는 자리에서 옮긴 양), F: 발의 월드 회전, N: 무릎이 접히는 축(왼쪽 = +x), m: 표정
+    무릎이 향하는 쪽은 (골반 -> 발목) x N. 향하는 쪽을 바로 적어 두면, 다리를 높이 접어 발목이 그쪽에 올 때 무릎이 뒤로 뒤집힘"""
     def __init__(self, R, shift, A, F, N, m=None):
         self.R, self.shift, self.A, self.F, self.N, self.m = R, np.asarray(shift, float), A, F, N, dict(m or {})
 
@@ -135,10 +136,15 @@ class Retarget:
                 low = min([(F[s] @ q)[1] for q in b] + [(F[s] @ bl + D_('ball' + e) @ (tp + [0, -.012, 0]))[1]]); c_ = max(P[g[f]][1] + low - py, 0) * k      # 원본 발바닥이 바닥에서 뜬 높이
                 ground = c_ * stride[1] - self.low(F[s], G['toe' + s]) / SXY_ - self.P('foot' + s)[1] / SXY_; w = float(smooth(.06, .30, P[g[f]][1] + low - py))      # 바닥 근처: 밑창 높이를 맞춤, 공중: 골반과의 관계를 그대로
                 A[s] = np.array([a[0] * k * stride[0], ground * (1 - w) + a[1] * k * stride[1] * w, a[2] * k * stride[2]])
-                N[s] = D_('thigh' + e) @ np.array([0, 0, 1.0])
+                N[s] = D_('thigh' + e) @ np.array([1.0, 0, 0])
             R = {b: G[b] if self.par[b] == 'root' else G[self.par[b]].T @ G[b] for b in G if not b.startswith('toe')}
             for s, _, _ in SIDES: R['toe' + s] = F[s].T @ G['toe' + s]
             out.append(Pose(R, sh, A, F, N))
+        # 무릎이 접히는 축: 프리셋에 한두 프레임 튀는 곳이 있어(백덤블링의 오른 허벅지가 한 프레임에 56도 비틀림), 골반에서 본 값을 시간으로 고름
+        mode = 'wrap' if loop else 'nearest'
+        for s, _, _ in SIDES:
+            x = np.array([p.R['hips'].T @ p.N[s] for p in out]); x = gaussian_filter1d(median_filter(x, (5, 1), mode=mode), 1.0, axis=0, mode=mode)
+            for p, v in zip(out, x): p.N[s] = p.R['hips'] @ unit(v)
         return out
 
     def low(self, F, T):
@@ -218,7 +224,7 @@ class Retarget:
         for s, _, _ in SIDES:
             a, b, c = self.P('leg' + s), self.P('knee' + s), self.P('foot' + s); root = self.P('hips'); hip = root + shift + h @ (a - root); tgt = c + p.A[s] * SXY_
             L1, L2 = np.linalg.norm(b - a), np.linalg.norm(c - b); d = tgt - hip; D = np.linalg.norm(d); d = d / D; D2 = min(D, (L1 + L2) * .9985)
-            q = (L1 ** 2 + D2 ** 2 - L2 ** 2) / (2 * L1 * D2); f = p.N[s]; f = unit(f - (f @ d) * d); u = d * q + f * np.sqrt(max(1 - q * q, 0)); low = unit(d * D2 - u * L1)
+            q = (L1 ** 2 + D2 ** 2 - L2 ** 2) / (2 * L1 * D2); f = unit(np.cross(d, p.N[s])); u = d * q + f * np.sqrt(max(1 - q * q, 0)); low = unit(d * D2 - u * L1)
             # 허벅지: 쉬는 자세의 앞쪽이 무릎 방향을 보도록 비틂까지 맞춤
             ax = unit(np.cross(u, f)) if np.linalg.norm(np.cross(u, f)) > 1e-6 else h[:, 0] * -1; fr = lambda t, x: np.stack([x, t, np.cross(x, t)], 1)
             r0 = lambda t: fr(t, unit(np.cross(t, np.array([0, 0, 1.0])))); A = fr(u, ax) @ r0(unit(b - a)).T; B = fr(low, ax) @ r0(unit(c - b)).T
