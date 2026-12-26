@@ -2,10 +2,12 @@
 (1) 적힌 파일, 모듈의 함수와 값, 검사 이름, 링크가 실제로 있는지
 (2) 적힌 숫자가 코드의 값, 검사 기준(checks/baseline)과 같은지. has(문서, 줄을 찾는 글, 그 줄에 있어야 하는 글…)
 (3) 계산으로 꺼내기 어려운 값은 문서의 글과 코드의 글을 짝지어 둠. pair(문서, 문서의 글, 코드 파일, 코드의 글): 한쪽만 바뀌면 걸림
+(4) README 의 그림이 지금 모델을 찍은 것인지. 그림 파일 속에 적어 둔 판 번호와 파츠별 삼각형 수로 봄 (tools/readme.py)
 v5.5 까지는 눈으로만 맞춰서 옛 숫자가 스무 곳 넘게 남아 있었음. 순서: ./make.sh check → 기준을 남김(--save) → 이 검사 → 걸린 줄을 고침. 문서에 새 숫자를 적으면 여기에도 한 줄 더함"""
 import _path
 import ast, collections, glob, json, os, re, subprocess, sys
 import numpy as np
+from PIL import Image
 import credit
 
 DOCS = ['CLAUDE.md', 'README.md', 'LICENSE.md', *sorted(glob.glob('docs/*.md'))]; bad = []; count = 0
@@ -67,6 +69,11 @@ def pair(d, a, f, b):
     if b not in text(f): say(d, next((i for i, l in enumerate(text(d).split('\n'), 1) if a in l), 0), f'{f} 의 "{b}" 가 바뀜. 짝인 이 줄을 다시 볼 것: "{a}"')
 
 
+def picture(f, ver, tri):
+    global count; count += 1; s = Image.open(f).info.get('comment', b'').decode()
+    if not s.startswith(f'v{ver} ') or dict(re.findall(r'(\w+) (\d[\d,]*)\b', s.split(' ', 1)[1])) != tri: say(f, 0, '옛 모델의 그림. python tools/readme.py 로 다시 만들 것')
+
+
 def js(f, *k):
     """자바스크립트 파일의 class 앞에 적힌 상수들"""
     s = text(f); s = s[s.index('const SOFT'):s.index('export class')]; return json.loads(subprocess.run(['node', '-e', s + f'\nconsole.log(JSON.stringify({{{", ".join(k)}}}))'], capture_output=True, text=True, check=True).stdout)
@@ -81,6 +88,7 @@ def facts(checks):
     tot = rows('closed', 'build/'); tri = [int(num(l.split('삼각형')[1])[0]) for l in tot]; mesh = int(num(tot[0].split('메시')[1])[0]); has(C, '| 삼각형 |', *(f'{t:,}' for t in tri)); has(C, '로 파츠', f'메시 {mesh}개'); has(T, '| 옷 부품이 너무 많음 |', f'({mesh}개)'); has('docs/history.md', f'| v{V} |', *(f'{a} {t:,}' for a, t in zip(('웹', 'MMD', 'VRChat'), tri)))
     for k, t in zip(('| 웹 뷰어', '| MMD | `out/', '| VRChat | `out/'), tri): has(R, k, f'{t:,}')
     web, _, vrc = [dict(re.findall(r'(\w+) (\d[\d,]*)\b', l.split(':')[1])) for l in rows('closed', '   파츠별')]; has(N, '지금 면이 많은 파츠(웹)', *(f'{a} {web[k]}' for a, k in (('몸·속바지', 'base'), ('뒷머리', 'hairBack'), ('원피스', 'dress'), ('앞치마·벨트', 'apron'), ('얼굴·목', 'face')))); has(N, 'Excellent(3.2만 이하)까지', f'{tri[2]:,}개', *(f'{a} {vrc[k]}' for a, k in (('몸', 'base'), ('원피스', 'dress'), ('뒷머리', 'hairBack'), ('앞치마', 'apron'))))
+    for f in ('docs/views.jpg', 'docs/wires.jpg'): picture(f, V, web)
     D = [num(l.split('|', 1)[1].replace('99%', '')) for l in rows('thin', 'build/')]; has(C, '| 정밀 모델과의 거리', *(f'{n(d[0], 3)} / {n(d[1])}px' for d in D)); has(C, '| 기본 자세에서 비집고', ' | '.join(str(int(d[2])) for d in D[:2]) + f' | {int(D[2][2])}')
     # 삼면도와의 겹침, 윤곽, 눈·입·턱
     U = [num(l)[:3] for k in ('front', 'side', 'back') for l in rows('views', k + ' 겹침')]; has(C, '삼면도 겹침(IoU)', *(f'{a} {n(u[0], 3)}' for a, u in zip(('앞', '옆', '뒤'), U))); has(C, '그래서 뒤쪽 겹침(IoU', f'(IoU {n(U[2][0], 3)})'); has(F, '| IoU (', ' | '.join(f'{u[0]:.3f}' for u in U)); has(F, '| 원본만 / 모델만 |', ' | '.join(f'{n(u[1], 3)} / {n(u[2], 3)}' for u in U))

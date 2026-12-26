@@ -51,6 +51,7 @@ $P tools/faces.py build/f.png 4                            # 표정 모음 (VRCh
 $P tools/hands.py build/h.png                              # 손 모양 7가지 (VRChat 판은 vrmhands.py)
 $P tools/sway.py web 이전                                  # 머리카락 끝이 흔들리는 폭 (mmd, vrm 도 됨)
 $P tools/bowrun.py build/r.png 이전 --wire                 # 허리 리본: 달리는 중과 멈춘 뒤
+$P tools/readme.py                                         # README 의 그림 두 장(docs/*.jpg)을 지금 모델로 다시
 $P tools/flip.py build/f.png web 이전                      # 백덤블링의 치마·꼬리·리본 (몸은 캡슐로 대신 그림. mmd 도 됨)
 $P checks/skirt.py web flip,run -v                        # 빠른 동작을 1/30초마다: 문제가 있는 장면과 숫자 (mmd, vrm)
 ```
@@ -148,7 +149,7 @@ $P checks/skirt.py web flip,run -v                        # 빠른 동작을 1/3
 1. `./make.sh keep 이전` 으로 지금 판을 남긴다.
 2. 코드를 고치고 `tools/prev.py`, `tools/look.py` 로 빨리 확인한다. 원본 그림과도 비교한다.
 3. `./make.sh`(`slim.py`·`lattice.py` 나 동작만 바꿨으면 `again`. 조각의 `m.how` 는 모양과 함께 저장되므로 전체) → `./make.sh check`. 면을 줄일 때 쓰는 시험 자세(`data/slim_pose.npy`)는 일부러 v5.5 의 거친 백덤블링을 그대로 둔다. 다시 녹화하면 양말과 구두가 거칠어진다(`src/slimpose.py` 머리말).
-4. '실패'는 반드시 고친다. '달라짐'은 숫자가 나빠졌는지 보고 판단한다. 일부러 바꾼 것이면 `./make.sh check --save` 로 기준을 새로 남긴다. 그다음 `./make.sh check docs` 로 문서에 적힌 숫자가 새 기준과 맞는지 보고 고친다.
+4. '실패'는 반드시 고친다. '달라짐'은 숫자가 나빠졌는지 보고 판단한다. 일부러 바꾼 것이면 `./make.sh check --save` 로 기준을 새로 남긴다. 그다음 `tools/readme.py` 로 README 의 그림을 다시 만들고, `./make.sh check docs` 로 문서의 숫자와 그림이 새 기준과 맞는지 보고 고친다.
 5. `tools/compare.py 이전 …` 으로 전/후 사진을 만들어 보여 주고, 무엇이 나빠졌는지도 말한다.
 6. 커밋. `data/sag.json`(물리 처짐을 잰 값)은 MMD 판의 모양이나 물리가 바뀌면 함께 바뀐다. 같이 커밋한다.
 
