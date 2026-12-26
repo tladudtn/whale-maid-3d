@@ -279,11 +279,14 @@ def finger_joints(nm):
     return np.array([L(16.5, .6, zz), L(16.5 + ln * .42, .3, zz + sp * .4), L(16.5 + ln * .72, -.5, zz + sp * .7), L(16.5 + ln + 3.4, -1.8, zz + sp)])
 
 
-def nail(c, sd, fw, up, r, k, name, hl=.62, hw=.60, tk=.235, col='#f8ccc6', line=.3 if DETAIL >= .45 else 0.0):
-    """손발톱: 살 위에 얇게 얹은 타원판. c: 가운데, sd·fw·up: 옆·끝·바깥 방향"""
-    th, ph = np.linspace(-np.pi / 2, np.pi / 2, 7) if DETAIL >= .45 else np.array([-.35, .75, 1.45]), np.linspace(0, 2 * np.pi, res(16, 8) + 1); pw = lambda x: np.sign(x) * np.abs(x) ** .8
-    G = c + sd * (np.cos(th)[:, None] * pw(np.cos(ph)))[..., None] * r * hw + fw * (np.cos(th)[:, None] * pw(np.sin(ph)))[..., None] * r * hl + up * np.sin(th)[:, None, None] * r * tk; G[:, -1] = G[:, 0]
-    m = grid(k(G), mat='skin', name=name); m.col = np.repeat(rgb(col)[None], len(m.v), 0); m.line = np.full(len(m.v), line); m.how = dict(loose=dict(web=1.3, mmd=2.0, vrc=2.4)); return m
+def nail(f, c, sd, fw, up, r, k, name, hl=.62, hw=.60, sag=.30, col='#f8ccc6', line=.3 if DETAIL >= .45 else 0.0):
+    """손발톱: 손가락 겉면을 따라 휜 모서리 둥근 판. f: 손가락의 거리 함수, c: 축 위의 가운데, sd·fw·up: 옆·끝·바깥 방향, sag: 손끝 너머로 뻗은 자리가 처지는 정도
+    칸은 눈동자처럼 네모 격자 하나 (한 점에 몰리는 부채꼴 없음). 앞뒤 두 장이 둘레의 점을 함께 써서 닫힘. 둘레는 살 바로 위에, 뒷장은 살 속에 묻힘"""
+    a, b, lip = (3, 3, .055) if DETAIL >= 1 else (2, 2, .09); s, t = np.meshgrid(np.linspace(-1, 1, a + 1), np.linspace(-1, 1, b + 1)); p, q = 2.6, 1 - 2 ** (-1 / 2.6); x, y = hw * s * (1 - q * t ** 2), hl * t * (1 - q * s ** 2)      # 네모의 네 변이 모서리 둥근 네모(|x|^p + |y|^p = 1)의 둘레에 놓이게
+    at = lambda h: c + r * (sd * x[..., None] + fw * y[..., None] + up * h[..., None]); H_ = np.linspace(1.5, 0, 151); d = np.stack([f(at(np.full(x.shape, h)).reshape(-1, 3)).reshape(x.shape) for h in H_]); skin = H_[np.argmax(d < 0, 0)] * (d < 0).any(0)
+    base = np.maximum(skin, np.sqrt(1 - x ** 2) - .04 - sag * np.maximum(y, 0) ** 2); edge = np.zeros(x.shape, bool); edge[[0, -1]] = True; edge[:, [0, -1]] = True
+    m = shell(k(at(base + np.where(edge, lip, lip + .07))), k(at(base + np.where(edge, lip, -.30))), mat='skin', name=name); m = orient(m); m.col = np.repeat(rgb(col)[None], len(m.v), 0); m.line = np.full(len(m.v), line)
+    every = lambda n: dict.fromkeys(('web', 'mmd', 'vrc'), tuple(range(n + 1))); m.how = dict(cols=every(a), lines=every(b), pinch=True); return m      # 칸 수를 지을 때 정함
 
 
 # 손금 (손뼈 틀에서 본 (손끝 쪽, 엄지 쪽) 자리, 굵기): 엄지 두덩을 도는 선과 손가락 밑을 지나는 선. 가까이 봐야 보일 만큼 옅게

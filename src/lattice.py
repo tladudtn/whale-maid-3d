@@ -64,7 +64,13 @@ def faces(L, K, J, v):
             a, t = cap(v[ids]); f = [(*x,) for x in a] + [(*x, -1) for x in t]
             if not f: continue
             f = np.array(f); f = np.where(f[:, 3:] < 0, np.c_[f[:, [2, 1, 0]], f[:, 3]], f[:, ::-1]) if back else f; f = np.where(f < 0, -1, ids[np.maximum(f, 0)]); q.append(f); m.append(np.full(len(f), mr[0 if back else -1])); cell.append(np.full(len(f), -1))
-    f, m, cell = np.concatenate(q), np.concatenate(m), np.concatenate(cell); return (np.where(f[:, 3:] < 0, np.c_[f[:, [2, 1, 0]], f[:, 3]], f[:, ::-1]) if L['flip'] else f), m, cell
+    f, m, cell = np.concatenate(q), np.concatenate(m), np.concatenate(cell); return (f[:, [2, 1, 0, 3]] if L['flip'] else f), m, cell      # 뒤집어도 첫 점과 셋째 점이 그대로 마주 봄: 대각선은 fit 이 재어 본 그대로여야 함
+
+
+def corners(L, dg, c):
+    """pinch: 겉과 속이 둘레의 점을 함께 쓰는 판(손발톱). 모서리 칸의 대각선이 모서리를 지나야 겉과 속의 세모가 서로 겹치지 않음. c: 칸 쪽 점 수"""
+    if not L.get('pinch'): return dg
+    dg = np.array(dg).reshape(-1, c - 1); dg[[0, -1], [0, -1]] = 0; dg[[0, -1], [-1, 0]] = 1; return dg.reshape(-1)
 
 
 def _tris(f, mt, v, w, diag=None):
@@ -85,14 +91,14 @@ def weld(v): return np.unique(np.round(v * Q).astype(np.int64), axis=0, return_i
 
 def lat(m, R, C, S=1, base=0, turn=False, fr=(), fc=(), mr=None, I=None, **more):
     """m 의 점들이 [겹 S][줄 R][칸 C] 차례로 놓인 격자라고 보고 번호를 붙인 뒤, 면을 그 격자로 다시 이음 (열린 끝은 사다리로, 두 겹은 가장자리끼리 이음)
-    turn: 점이 [칸][줄] 차례로 놓여 있음. fr, fc: 늘 남길 줄과 칸. mr: 줄 사이마다 재질 번호. more: rows=줄마다 허용 오차 배율 (자리, 값), wave=물결 수, sym=좌우 대칭, share=(묶음, 줄) 같은 묶음끼리 칸과 앞쪽 줄을 똑같이 (-1 이면 줄 모두), cols={판: 남길 칸}, lines={판: 남길 줄} 손수 정함 (안 적은 판은 알아서. 줄은 적은 첫 줄과 끝 줄 사이만 붙박음), loose=허용 오차 배율 (판마다 다르면 {판: 배율})"""
+    turn: 점이 [칸][줄] 차례로 놓여 있음. fr, fc: 늘 남길 줄과 칸. mr: 줄 사이마다 재질 번호. more: rows=줄마다 허용 오차 배율 (자리, 값), wave=물결 수, sym=좌우 대칭, share=(묶음, 줄) 같은 묶음끼리 칸과 앞쪽 줄을 똑같이 (-1 이면 줄 모두), cols={판: 남길 칸}, pinch=겉과 속이 둘레를 함께 씀, lines={판: 남길 줄} 손수 정함 (안 적은 판은 알아서. 줄은 적은 첫 줄과 끝 줄 사이만 붙박음), loose=허용 오차 배율 (판마다 다르면 {판: 배율})"""
     I = (np.arange(S * R * C).reshape((S, C, R) if turn else (S, R, C)) + base) if I is None else I; I = I.transpose(0, 2, 1) if turn else I; S, R, C = I.shape; m = m.copy(); v = m.v
     if S == 1 and _same(v[I[:, :, 0]], v[I[:, :, -1]]) and not _same(v[I[:, 0]], v[I[:, -1]]):
         for i in (0, -1):                                    # 거의 뾰족한 끝(1px 이하)은 점 하나로: 납작하게 겹친 점들 때문에 변이 두 번 쓰이지 않게
             if np.ptp(v[I[0, i]], axis=0).max() < .010: v[I[0, i]] = v[I[0, i, :-1]].mean(0)
     L = dict(I=I, cu=_same(v[I[:, :, 0]], v[I[:, :, -1]]), cv=_same(v[I[:, 0]], v[I[:, -1]]), flip=False, fr=tuple(fr), fc=tuple(fc), mr=np.zeros(R, int) if mr is None else np.r_[np.asarray(mr, int), np.asarray(mr, int)[-1:]], **more)
-    f, mt, _ = faces(L, np.arange(R), np.arange(C), v); w = weld(v); T, tm = _tris(f, mt, v, w); k = Mesh(v - v[I].reshape(-1, 3).mean(0), None, T)
-    if volume(k) < 0: L['flip'] = True; f, mt, _ = faces(L, np.arange(R), np.arange(C), v); T, tm = _tris(f, mt, v, w)
+    tri = lambda: (lambda f, mt, ce: _tris(f, mt, v, w, np.where(ce >= 0, corners(L, np.zeros((R - 1) * (C - 1), int), C)[np.maximum(ce, 0)], 0)))(*faces(L, np.arange(R), np.arange(C), v)); w = weld(v); T, tm = tri(); k = Mesh(v - v[I].reshape(-1, 3).mean(0), None, T)
+    if volume(k) < 0: L['flip'] = True; T, tm = tri()
     use = np.unique(np.r_[I.reshape(-1)]); re = np.full(len(v), -1); re[use] = np.arange(len(use)); r = m.copy()
     for a in ('v', 'uv', 'col', 'line', 'nrm', 'sway'):
         x = getattr(m, a, None)
@@ -240,7 +246,7 @@ class Piece:
             x = solve(AB, wx, P, p0)[up]; q = x[ix]; D = []
             for tri in (((0, 1, 2), (0, 2, 3)), ((1, 2, 3), (1, 3, 0))):
                 D.append(np.minimum(*(np.linalg.norm((q[:, list(t)] * _near(P, *(q[:, k] for k in t))[..., None]).sum(1) - P, axis=1) for t in tri)))
-            e = np.stack([d * it for d in D]); mx = np.zeros((2, (r - 1) * (c - 1))); [np.maximum.at(mx[k], cell, e[k]) for k in (0, 1)]; short = self_short(x, r, c, S); dg = np.where(np.abs(mx[0] - mx[1]) < .04, short, mx[1] < mx[0]).astype(int); k = dg[cell]; ep = np.where(k, e[1], e[0])
+            e = np.stack([d * it for d in D]); mx = np.zeros((2, (r - 1) * (c - 1))); [np.maximum.at(mx[k], cell, e[k]) for k in (0, 1)]; short = self_short(x, r, c, S); dg = corners(s.L, np.where(np.abs(mx[0] - mx[1]) < .04, short, mx[1] < mx[0]).astype(int), c); k = dg[cell]; ep = np.where(k, e[1], e[0])
             if best is None or ep.max() < best[0]: best = (ep.max(), x, dg, ep)
             wx = wv * (1 + (ep / max(ep.max(), 1e-6)) ** 2 * 3) * (wx / wv)
         _, x, dg, ep = best; fc = f[np.arange(n).reshape(S, R, C)[:, K][:, :, J].reshape(-1)]; ef = np.zeros(n); y = np.asarray(A @ fc) - f      # 값은 격자의 좌표로 비교 (한 점에 모인 끝에서도 칸이 섞이지 않게)

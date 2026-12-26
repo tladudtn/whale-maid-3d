@@ -332,10 +332,10 @@ def dress(m):
 
 
 def nails():
-    """손발톱: 살 위에 얇게 얹은 타원판"""
+    """손발톱: 살 위에 얇게 얹은 판"""
     out = []
     for s, k in ((1, 'L'), (-1, 'R')):
         F = lambda p: p * np.array([s, 1, 1.0])
-        for i, d in enumerate(digits_hand()): c, r, t, up, _ = d.at(4.0); fw = unit(d.e * .985 - up * .17); u = unit(up - fw * (up @ fw)); m = body.nail(c + u * r * .86 + fw * r * .06, np.cross(u, fw), fw, u, r, F, 'nail_' + k, hl=.80, hw=.62, tk=.17, col='#fbdad3', line=0.0); m.uv = np.tile([[(i + 1) / 16, 0.0]], (len(m.v), 1)); out.append(m)
-        for d in digits_foot(): c, r, *_ = d.at(6.0); f = unit(d.e * [1, 0, 1]); up = unit(np.array([0, .80, 0]) + f * .60); fw = unit(f - up * (f @ up)); out.append(body.nail(c + up * r * .84 + fw * r * .10, np.cross(up, fw), fw, up, r, F, 'nail_' + k))
+        for i, d in enumerate(digits_hand()): c, r, t, up, _ = d.at(4.0); fw = unit(d.e * .985 - up * .17); u = unit(up - fw * (up @ fw)); m = body.nail(d.sdf, c + fw * r * .06, np.cross(u, fw), fw, u, r, F, 'nail_' + k, hl=.80, hw=.62, col='#fbdad3', line=0.0); m.uv = np.tile([[(i + 1) / 16, 0.0]], (len(m.v), 1)); out.append(m)
+        for d in digits_foot(): c, r, *_ = d.at(6.0); f = unit(d.e * [1, 0, 1]); up = unit(np.array([0, .80, 0]) + f * .60); fw = unit(f - up * (f @ up)); out.append(body.nail(d.sdf, c + fw * r * .10, np.cross(up, fw), fw, up, r, F, 'nail_' + k))
     return out
