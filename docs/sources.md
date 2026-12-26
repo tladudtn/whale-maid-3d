@@ -62,6 +62,17 @@ VRoid 샘플이라고 모두 CC0 는 아니다. [OpenGameArt 의 정리](https:/
 | SDK 의 'Box' mipmap 경고 | [피드백 게시판 글](https://feedback.vrchat.com/sdk-bug-reports/p/sdk-box-mipmap-filtering-alerts-break-normal-maps), [SDK 3.7.1 안내](https://creators.vrchat.com/releases/release-3-7-1) [열람] | 유니티의 기본값이 Box 라서 나온다. SDK 창의 Auto Fix 가 Kaiser 로 바꾸고, 그러면 VRChat 의 더 선명한 줄이기(DPID)가 쓰인다. 노멀맵에는 Box 가 맞는데, 이 모델에는 노멀맵이 없다 |
 | glTF 압축 | [KHR_mesh_quantization](https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_mesh_quantization/README.md) [열람] | 점 속성을 작은 정수로 담는 확장. 쓴 파일은 필수 확장으로 적어야 한다 (`src/glb.py`) |
 
+머리카락 속과 뼈 (2026-12-26, v5.5 를 만들며 찾음)
+
+| 주제 | 자료 | 배운 점 |
+|---|---|---|
+| 뒷머리 속 막기 | [Blender 로 여자 캐릭터 만들기 7회](https://original-game.com/blender-female-character/7) [열람] | 앞·옆·뒤가 틈 없이 겹치게 맞춘 뒤, 뒷머리 **안쪽**에 가르마마다 면을 붙이고 이마선·목덜미 쪽으로 늘려 구멍을 막는다. 뼈 이야기는 없음 |
+| 두피 가리기 | [뒷머리 만들기](https://note.com/mizunovrcnote/n/na0b76d8edb03) (ミズノ) [열람] | 첫 가닥은 옆머리에서 뒤로 넘어가는 가닥. 이웃과 조금씩 겹치며 두피가 안 보일 때까지 더하고(한쪽 7가닥), 모든 방향에서 두피가 보이는지 확인 |
+| 속머리와 뼈 | [머리카락 무게 칠하기](https://note.com/mizunovrcnote/n/n2c817f6181ec) (같은 이) [열람] | 앞머리는 줄마다 뼈 3개. 두피 가까운 머리는 머리 뼈의 몫을 크게. **두피를 가리려고 뒤통수에 붙인 머리에는 흔들림도 뼈도 필요 없음** |
+| 뼈의 수와 뿌리 | [흔들리는 머리의 뼈 자리](https://note.com/gasoko0150/n/ne1915874ff10) (がそこ) [열람] | 앞머리·외가닥은 2개, 긴 머리는 4~5개. 흔들림이 시작되는 자리는 앞머리는 이마선 아래, 옆머리는 관자놀이 아래, 뒷머리는 귀뿌리 아래. 너무 많거나 뿌리가 높으면 물속의 미역처럼 흔들림 |
+
+샘플에서 잰 것 (CC0, 1절의 VRoid 베타 샘플. 흔들림 사슬의 수 × 마디): Shino(긴 머리) 앞 1 × 7, 옆 7 × 4~6, 뒤 7 × 3. Shibu(단발) 앞 2, 옆 4, 뒤 8 × 3~4. Fumiriya 앞 1, 옆 5, 뒤 7 × 2~3. 모두 뒤통수에서 목덜미까지 두상에 붙은 머리카락 면(`HairBack`)이 따로 있고, 아래에서 봐도 맨살이 보이지 않는다.
+
 제목만 확인한 것: [넨도로이드 소개](https://www.goodsmile.com/en/aboutnendoroids), [CC 얼굴 토폴로지 안내](https://wiki.reallusion.com/Content_Dev:CC_Face_Topology_Guide), [OpenSubdiv 모델링 주의점](https://graphics.pixar.com/opensubdiv/docs/mod_notes.html), [PMX 2.1 형식 정리](https://notabug.org/bzt/model3d/src/master/docs/pmx_format.md?lang=fi-FI), [babylon-mmd 의 PMX 설명](https://noname0310.github.io/babylon-mmd/docs/reference/understanding-mmd-behaviour/introduction-to-pmx-and-pmd).
 
 자료를 찾지 못한 주제: VRChat 손동작 공식 문서, three.js 스키닝 문서, 관성·충돌·물리 분리 설계를 다룬 글. 이 저장소의 물리 값은 글이 아니라 **직접 재면서** 정한 것이다 ([physics.md](physics.md)).
