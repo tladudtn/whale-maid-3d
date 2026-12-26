@@ -1,4 +1,4 @@
-삼각형                 46,860  (Good 70,000 까지)  Good
+삼각형                 47,384  (Good 70,000 까지)  Good
 재질 칸                     5  (Good 8 까지)  Good
 스킨 메시                    1  (Good 2 까지)  Excellent
 뼈                       98  (Good 150 까지)  Good

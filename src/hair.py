@@ -275,7 +275,7 @@ def nape():
     r, y = np.concatenate([lo, rr[1:]]), np.concatenate([Y, ry[1:]]); n = res(16, 7); w = np.linspace(0, 1, n)[:, None]; out = []
     for c in range(len(a)):                                  # 방향마다: 두상 -> 목 곡선을 끝 높이까지 고르게 나눔
         end = NAPE(abs(phi[c])) - 12 * (1 - saw[c]); q = curve(np.stack([r[:, c], y[:, c]], 1), 400); l = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]; l1 = np.interp(end, np.maximum.accumulate(q[:, 1]) + np.arange(400) * 1e-7, l); T = np.gradient(q, axis=0); T /= np.linalg.norm(T, axis=1)[:, None] + 1e-9; out.append([np.interp(w[:, 0] * l1, l, z) for z in (*q.T, *T.T)])
-    r, y, tr, ty = np.transpose(out, (1, 2, 0)); lod = 0 if DETAIL >= 1 else 1 if DETAIL >= .45 else 2; tip = (2.3, 2.9, 3.6)[lod]; thin = smooth(1.0, .55, w)
+    r, y, tr, ty = np.transpose(out, (1, 2, 0)); tip = 2.3; thin = smooth(1.0, .55, w)
     def pos(o): x, yy = r + ty * o, y - tr * o; return H(CX + x * np.sin(a), yy, ax + x * np.cos(a))
     m = shell(pos(tip + (5.4 - tip) * thin)[::-1], pos(tip - 1.5 - 1.2 * thin)[::-1], uv=np.stack([np.broadcast_to((np.repeat(np.arange(nt) % 4, k + 1) + .08 + .84 * u) / 4, y.shape), .06 + .88 * np.broadcast_to(w, y.shape)], -1)[::-1], mat='hair_lock', name='nape')
     m.col = hair_col(m.v) * .95; m.line = np.tile((.8 * smooth(.55, .95, np.broadcast_to(w, y.shape)))[::-1].reshape(-1), 2); m = orient(m); keep = tuple(i * (k + 1) + j for i in range(nt) for j in (0, 2, 4))
