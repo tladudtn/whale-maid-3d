@@ -26,7 +26,7 @@ TAIL_SIDE = {'walk': 105, 'run': 135, 'turn': 135}        # 좌우 가장 먼 �
 BOW_LOOP = 3.0                                               # 허리 리본의 고리·매듭: 단단한 조각 (뼈 하나씩)
 BOW_TAIL = 8.0                                               # 늘어진 꼬리: 뼈 세 개로 휘는 만큼만
 SKIRT_RIBBON = 85.0                                          # 치마 리본은 치마 천의 무게를 따라가 늘어남: v5.1 값(73.9%)의 약 1.15배. 줄이려면 리본에 제 뼈를 줘야 함
-EDGE_MIN, SKIRT_EDGE = .0015, .02                            # 0.15px 보다 짧은 변은 비율이 뜻이 없어 뺌. 늘어나는 것이 정해진 치마 리본은 눈에 보이는 2px 이상의 변만
+EDGE_MIN, SKIRT_EDGE = .0015, .04                            # 0.15px 보다 짧은 변은 비율이 뜻이 없어 뺌. 늘어나는 것이 정해진 치마 리본은 4px 이상의 변만 (2px 안팎의 변은 면을 줄일 때마다 새로 생기거나 없어져 값이 튐)
 
 RESET = "r.clip = null; r.clock = 0; r.acc = 0; r.wind = 0;"  # 앞에서 돌린 것에 결과가 달라지지 않게
 TAIL_JS = """([id, sec]) => { const r = window.model.rig, H = r.id.hips, i = r.id.tail6, v = r.X[0].clone(), q = r.W[0].clone(), out = []; %s

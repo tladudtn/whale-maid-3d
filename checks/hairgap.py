@@ -4,7 +4,8 @@ python checks/hairgap.py --shift=6    앞머리를 6px 앞으로 민 것처럼 �
 간격: 머리 중심에서 쏜 선이 두상을 나간 뒤 처음 만나는 머리카락까지 (중앙값 / 95% / 최대, px)
 이마 띄움: 옆에서 본 윤곽으로, 머리카락 맨 앞이 이마 맨 앞보다 얼마나 앞인지 (px). '그림'은 원본 측면 그림에서 같은 방법으로 읽은 값
 비침: 가려야 하는 두상(이마선 위, 뒤통수, 목덜미)이 열두 방향 정사영에서 보이는 넓이 (px², 가장 큰 방향). 네 방향은 아래에서 올려다봄
-뚫음: 가려야 하는 두상이 머리카락 겉으로 나온 넓이 (px²)"""
+뚫음: 가려야 하는 두상이 머리카락 겉으로 나온 넓이 (px²)
+속 조각: 정밀 모델에서는 속에 있던 조각(받침 층, 안쪽 가닥, 두피)이 줄인 판의 뒷머리 겉에 나온 넓이 (px², 뒤쪽 다섯 방향의 합). 뒤통수에 어두운 마름모로 보임"""
 import _path
 import os
 import pickle
@@ -23,6 +24,7 @@ GAP_95 = {'이마': 28, '정수리': 30, '옆': 36, '뒤통수': 30}      # 간�
 STAND = {160: 39, 180: 35, 200: 33, 220: 29}                     # 높이(px)별 이마 띄움: 잰 값 + 3px 안팎
 SEEN = 60                                                        # 비침: v5.2 에서 2 / 3 / 27px² (웹 / MMD / VRChat). v5.1 은 귀 밑이 비쳐 131~150 이었음
 POKE = 30                                                        # 뚫음: v5.2 에서 0 / 2 / 2px²
+PEEP = {'웹': 700, 'MMD': 1200, 'VRChat': 2900}                 # 속 조각: v5.4 에서 332 / 804 / 2332px². v5.5 를 만들던 중 받침 층이 비집고 나왔을 때 VRChat 이 5536 이었음
 
 VERSIONS = (('웹', 'build/parts.pkl'), ('MMD', 'build/light.pkl'), ('VRChat', 'build/lite.pkl'))
 HAIR = ('bangC', 'bangL', 'bangR', 'sideL', 'sideR', 'ahoge', 'hairBack')
@@ -89,6 +91,19 @@ def seen(skull, hair):
     return res[k], k
 
 
+def peep(m, step=.02):
+    """줄인 뒷머리 m (m.hi: 정밀 모델, m.src: 점마다 정밀 모델의 점) 의 겉에 새로 나온 속 조각 -> (넓이 px², 가장 큰 조각)"""
+    hi = m.hi; nm = np.full(len(hi.v), '', object); res = {}
+    for g in hi.lat: nm[g['I'].ravel()] = g['name']
+    A, B = trimesh.Trimesh(hi.v, hi.tri(), process=False), trimesh.Trimesh(m.v, m.tri(), process=False); na, nb = nm[A.faces[:, 0]], nm[m.src][B.faces[:, 0]]
+    for az in np.radians((-50, -25, 0, 25, 50)):
+        d = np.array([np.sin(az), 0, np.cos(az)]); x = np.cross([0, 1, 0], d); u, v = np.meshgrid(np.arange(-3, 3, step), np.arange(2.2, 9, step)); o = u.reshape(-1, 1) * x + v.reshape(-1, 1) * [0, 1, 0] - d * 9; r = np.repeat(d[None], len(o), 0)
+        a, b = A.ray.intersects_first(o, r), B.ray.intersects_first(o, r); k = np.where((a >= 0) & (b >= 0))[0]; k = k[(na[a[k]] != nb[b[k]]) & ~np.char.startswith(nb[b[k]].astype(str), 'b_')]
+        p, i, f = A.ray.intersects_location(o[k], r[k], multiple_hits=True); s = ((p - o[k][i]) * d).sum(1); top, own = np.full(len(k), np.inf), np.full(len(k), np.inf); np.minimum.at(top, i, s); q = na[f] == nb[b[k]][i]; np.minimum.at(own, i[q], s[q])
+        for n in nb[b[k]][own - top > .012]: res[n] = res.get(n, 0) + (step * 100) ** 2      # 정밀 모델에서 1.2px 넘게 속에 있던 것만
+    return sum(res.values()), max(res, key=res.get, default='-')
+
+
 def front_d(mesh, py, half=60):
     """높이 py 에서 정면 |x| <= half 를 앞에서 뒤로 훑어 맨 앞의 깊이(px)"""
     x = np.arange(-half, half + 1) / 100
@@ -127,6 +142,8 @@ def main():
         print(f'{ver:6s} 비침 {area}px² ({side})  뚫음 {poke:.0f}px²')
         if area > SEEN: bad.append(f'{ver} 비침 {area}>{SEEN}')
         if poke > POKE: bad.append(f'{ver} 뚫음 {poke:.0f}>{POKE}')
+        out, name = peep(P['hairBack'][0]); print(f'{ver:6s} 속 조각 {out:.0f}px² ({name})')
+        if out > PEEP[ver]: bad.append(f'{ver} 속 조각 {out:.0f}>{PEEP[ver]}')
     if not done: raise SystemExit('build/*.pkl 이 없습니다. ./make.sh 를 먼저 돌리세요')
     print('간격 기준 넘음: ' + ', '.join(bad) if bad else '간격 기준 안')
     sys.exit(bool(bad))

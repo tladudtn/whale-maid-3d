@@ -91,7 +91,7 @@ def weld(v): return np.unique(np.round(v * Q).astype(np.int64), axis=0, return_i
 
 def lat(m, R, C, S=1, base=0, turn=False, fr=(), fc=(), mr=None, I=None, **more):
     """m 의 점들이 [겹 S][줄 R][칸 C] 차례로 놓인 격자라고 보고 번호를 붙인 뒤, 면을 그 격자로 다시 이음 (열린 끝은 사다리로, 두 겹은 가장자리끼리 이음)
-    turn: 점이 [칸][줄] 차례로 놓여 있음. fr, fc: 늘 남길 줄과 칸. mr: 줄 사이마다 재질 번호. more: rows=줄마다 허용 오차 배율 (자리, 값), wave=물결 수, sym=좌우 대칭, share=(묶음, 줄) 같은 묶음끼리 칸과 앞쪽 줄을 똑같이 (-1 이면 줄 모두), cols={판: 남길 칸}, pinch=겉과 속이 둘레를 함께 씀, lines={판: 남길 줄} 손수 정함 (안 적은 판은 알아서. 줄은 적은 첫 줄과 끝 줄 사이만 붙박음), loose=허용 오차 배율 (판마다 다르면 {판: 배율})"""
+    turn: 점이 [칸][줄] 차례로 놓여 있음. fr, fc: 늘 남길 줄과 칸. mr: 줄 사이마다 재질 번호. more: rows=줄마다 허용 오차 배율 (자리, 값), wave=물결 수, sym=좌우 대칭, share=(묶음, 줄) 같은 묶음끼리 칸과 앞쪽 줄을 똑같이 (-1 이면 줄 모두), cols={판: 남길 칸}, pinch=겉과 속이 둘레를 함께 씀, lines={판: 남길 줄} 손수 정함 (안 적은 판은 알아서. 줄은 적은 첫 줄과 끝 줄 사이만 붙박음), loose=허용 오차 배율 (판마다 다르면 {판: 배율}), sink=줄인 뒤 속으로 더 넣을 px (두 겹 판. 성긴 판에서 위의 조각을 뚫고 나오지 않게)"""
     I = (np.arange(S * R * C).reshape((S, C, R) if turn else (S, R, C)) + base) if I is None else I; I = I.transpose(0, 2, 1) if turn else I; S, R, C = I.shape; m = m.copy(); v = m.v
     if S == 1 and _same(v[I[:, :, 0]], v[I[:, :, -1]]) and not _same(v[I[:, 0]], v[I[:, -1]]):
         for i in (0, -1):                                    # 거의 뾰족한 끝(1px 이하)은 점 하나로: 납작하게 겹친 점들 때문에 변이 두 번 쓰이지 않게
@@ -343,7 +343,10 @@ def shrink(m, level, scale, poses=None, mats=None, near=None, most=None, like=No
         i = [k for k, p in enumerate(PS) if p.L.get('share') and p.L['share'][0] == g]; q = [PS[k] for k in i]
         if q[0].L['share'][1] < 0: got.update(zip(i, reduce(q, most)))      # 줄까지 모두 같게
         else: together(q, most, 1.0)
-    for k, (G, p) in enumerate(zip(m.lat, PS)): r = got[k] if k in got else reduce([p], most)[0]; out.append((G, p, r)); st.append((r['ep'].max(), r['ef'].max(), float((r['ep'] / p.it.reshape(-1))[~hid[p.I.reshape(-1)]].max(initial=0)) * 100))
+    for k, (G, p) in enumerate(zip(m.lat, PS)):
+        r = got[k] if k in got else reduce([p], most)[0]; w = G.get('sink') or 0; w = w.get(level, 0) if isinstance(w, dict) else w
+        if w: a, b = G['I']; D = np.zeros((n, 3)); D[a] = D[b] = unit(m.v[a] - m.v[b]); r['x'] = r['x'] - D[r['g']] * w / 100      # 다른 조각 밑에 까는 두 겹 판을 더 깊이
+        out.append((G, p, r)); st.append((r['ep'].max(), r['ef'].max(), float((r['ep'] / p.it.reshape(-1))[~hid[p.I.reshape(-1)]].max(initial=0)) * 100))
     r = build(m, out, N0); return r, dict(줄=[(r_['K'], r_['J']) for _, _, r_ in out], 면=(len(T), len(r.tri())), 한도대비=max(x[0] for x in st), 최대px=max(x[2] for x in st), 조각=[(G.get('name'), p.I.shape, (len(r['K']), len(r['J'])), round(float(x[0]), 2), round(float(x[1]), 2)) for (G, p, r), x in zip(out, st)])
 
 

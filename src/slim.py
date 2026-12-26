@@ -216,6 +216,7 @@ def looseness(m, pid, level='web'):
     if pid not in FACE: s = np.minimum(s, dict(web=.022, mmd=.032, vrc=.045)[level] * np.where(hid, 2.3, 1) * np.sqrt(patch(m)) * 100 / L['pos'])      # 단추처럼 작은 조각은 크기에 맞춰 (지름 12px 이면 0.25~0.5px 까지). hid: 치마 속의 장식은 덜 자세히
     if pid in ('bangC', 'bangL', 'bangR', 'sideL', 'sideR'): s = s * dict(web=.62, mmd=.55, vrc=.65)[level]      # 얼굴 둘레라 가장 가까이서 봄
     if pid == 'ahoge': s = s * .22                            # 바보털은 허공에 뜬 둥근 윤곽이라 각이 잘 보임
+    if pid == 'shoes' and level == 'vrc': s = s * .85         # 1.0 이면 갑피의 입구 선이 톱니처럼 됨
     s = np.minimum(s, L['most'] / L['pos'])                  # 어디서든 옷 두께(2~3px)를 넘게 벗어나지 않음
     return s
 

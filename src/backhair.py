@@ -226,7 +226,7 @@ def under(S):
         lift = s.step(y, v) * root + (s.ta * v + s.tb * v ** 2) * ease(Y)
         o = np.interp(y, s.yo, s.of)[:, None] + lift - 2.2 * .62 * root * (1 - np.abs(v) ** 2.3); low = np.where(np.abs(u) < 1.06, np.minimum(low, o), low)
     low = low - ((1.2, 1.5, 1.9)[lod] + 4.0 * smooth(372, 430, Y)); g = lambda o: sheet(a, Y, low - o)
-    m = orient(shell(g(0)[::-1], g(3.0 * np.clip((Y - 97) / 26, .1, 1))[::-1], mat='hair_lock', name='under')); m.uv = np.tile([[.10, .5]], (len(m.v), 1)); m.col = hair_col(m.v) * .93; m.line = np.zeros(len(m.v)); return lattice.of(m, loose=1.8)
+    m = orient(shell(g(0)[::-1], g(3.0 * np.clip((Y - 97) / 26, .1, 1))[::-1], mat='hair_lock', name='under')); m.uv = np.tile([[.10, .5]], (len(m.v), 1)); m.col = hair_col(m.v) * .93; m.line = np.zeros(len(m.v)); return lattice.of(m, loose=1.8, sink=dict(vrc=1.8))      # VRChat 판에서는 가닥의 면이 안으로 1~2px 들어오므로 더 깊이 (안 그러면 뒤통수에 어두운 마름모가 비집고 나옴)
 
 
 def strands(info=None):
