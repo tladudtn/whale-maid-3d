@@ -71,7 +71,17 @@ VRoid 샘플이라고 모두 CC0 는 아니다. [OpenGameArt 의 정리](https:/
 | 속머리와 뼈 | [머리카락 무게 칠하기](https://note.com/mizunovrcnote/n/n2c817f6181ec) (같은 이) [열람] | 앞머리는 줄마다 뼈 3개. 두피 가까운 머리는 머리 뼈의 몫을 크게. **두피를 가리려고 뒤통수에 붙인 머리에는 흔들림도 뼈도 필요 없음** |
 | 뼈의 수와 뿌리 | [흔들리는 머리의 뼈 자리](https://note.com/gasoko0150/n/ne1915874ff10) (がそこ) [열람] | 앞머리·외가닥은 2개, 긴 머리는 4~5개. 흔들림이 시작되는 자리는 앞머리는 이마선 아래, 옆머리는 관자놀이 아래, 뒷머리는 귀뿌리 아래. 너무 많거나 뿌리가 높으면 물속의 미역처럼 흔들림 |
 
-샘플에서 잰 것 (CC0, 1절의 VRoid 베타 샘플. 흔들림 사슬의 수 × 마디): Shino(긴 머리) 앞 1 × 7, 옆 7 × 4~6, 뒤 7 × 3. Shibu(단발) 앞 2, 옆 4, 뒤 8 × 3~4. Fumiriya 앞 1, 옆 5, 뒤 7 × 2~3. 모두 뒤통수에서 목덜미까지 두상에 붙은 머리카락 면(`HairBack`)이 따로 있고, 아래에서 봐도 맨살이 보이지 않는다.
+샘플에서 잰 흔들림 사슬 (CC0, 1절의 VRoid 베타 샘플. 관절 수는 끝점까지 센 것이라 움직이는 뼈는 하나 적음):
+
+| 샘플 | 앞머리 | 옆머리 | 뒷머리 |
+|---|---|---|---|
+| Shino (긴 머리) | 7개, 관절 3 | 5개, 관절 4~5 | 3개, 관절 6~7 |
+| Shibu (단발) | 9개, 관절 3~4 | 2개, 관절 3 | 3개, 관절 3 |
+| Fumiriya (짧은 머리) | 7개, 관절 3 | 4개, 관절 2~3 | 2개, 관절 3 |
+| HairSample Female (양갈래) | 3개, 관절 2 | 4개, 관절 2~3 | 없음 |
+| 이 모델 v5.5 (웹, MMD) | 3개, 관절 3 | 위쪽 2개 관절 3, 아래쪽 2개 관절 5 | 7개, 관절 6 |
+
+Shino, Shibu, HairSample 은 뒤통수에서 목덜미까지 두상에 붙은 머리카락 면이 따로 있고, 뒤 아래에서 봐도 뒤통수 맨살이 보이지 않는다. VRM 0.x 파일은 -Z 를 보므로, 앞뒤를 셀 때 파일의 좌표를 그대로 쓰면 앞머리와 뒷머리가 뒤바뀐다.
 
 제목만 확인한 것: [넨도로이드 소개](https://www.goodsmile.com/en/aboutnendoroids), [CC 얼굴 토폴로지 안내](https://wiki.reallusion.com/Content_Dev:CC_Face_Topology_Guide), [OpenSubdiv 모델링 주의점](https://graphics.pixar.com/opensubdiv/docs/mod_notes.html), [PMX 2.1 형식 정리](https://notabug.org/bzt/model3d/src/master/docs/pmx_format.md?lang=fi-FI), [babylon-mmd 의 PMX 설명](https://noname0310.github.io/babylon-mmd/docs/reference/understanding-mmd-behaviour/introduction-to-pmx-and-pmd).
 
