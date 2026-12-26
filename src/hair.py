@@ -200,8 +200,8 @@ def front_hair():
     a2 = D([(-49, 113.5), (-51, 134), (-53, 160), (-57, 190), (-63, 220), (-68, 250), (-73, 272), (-78, 286), (-84.5, 296.5)])
     b2 = D([(-60, 117.5), (-73, 134), (-80, 160), (-85, 190), (-89, 220), (-92, 250), (-93.5, 270), (-91, 286), (-84.5, 296.5)])
     add('side_2', b2, a2, 8.0, 1.2, n=50, conv=np.asarray, root=0.6, mirror=True, loose=1.6)
-    a3 = D([(-66, 121), (-74, 138), (-78, 164), (-81, 194), (-84, 224), (-87, 250), (-90, 272), (-95, 287)])
-    b3 = D([(-74, 134), (-82, 152), (-89, 180), (-94, 206), (-97, 230), (-99, 252), (-99.5, 272), (-95, 287)])
+    a3 = D([(-66, 121), (-74, 138), (-78, 164), (-81, 194), (-84, 224), (-87, 250), (-89.5, 272), (-94, 287)])
+    b3 = D([(-74, 134), (-82, 152), (-89, 180), (-94, 206), (-95.5, 230), (-97, 252), (-97.5, 272), (-94, 287)])
     add('side_3', b3, a3, 7.5, 0.4, n=46, conv=np.asarray, root=0.6, mirror=True, loose=1.3)
     # 조각별로 나눔: 앞머리 셋(가운데 C, 캐릭터 왼쪽 L, 오른쪽 R)과 구레나룻 둘. 조각마다 머리띠부터 이마 위까지 빈틈을 메우는 바탕 면이 밑에 깔림
     sets = {k: [m] for k, m in bases().items()}
@@ -210,6 +210,7 @@ def front_hair():
     return sets
 
 
+THIN = dict(web=1.5, mmd=1.2, vrc=1.0)                      # 얇은 판(3px)의 허용 오차 배율: 가벼운 판에서 겉과 속이 엇갈려 뒤집히지 않게
 BASE_LOW = prof([(0, 204), (9, 198), (13, 184), (17.5, 180), (22, 186), (30, 204), (42, 214), (56, 236), (72, 262), (86, 262), (98, 236)])      # 바탕 면의 아래 끝 (각도 -> 높이)
 
 
@@ -227,21 +228,21 @@ def bases():
         L, R = even(L, n), even(R, n); L = L + np.c_[-wide[0] * np.linspace(0, 1, n) ** .5, 0 * L[:, 1]]; R = R + np.c_[wide[1] * np.linspace(0, 1, n) ** .5, 0 * R[:, 1]]; u = np.linspace(0, 1, m)[None, :, None]; G = L[:, None] * (1 - u) + R[:, None] * u
         G[..., 1] += np.linspace(0, 1, n)[:, None] ** 3 * (low(G[-1, :, 0]) - G[-1, :, 1]); A, Y = np.radians(G[..., 0]), G[..., 1]; p, nn = front(A, Y); q = grid(p + nn * down, uv=UF(A, Y), mat='hair_front', name='front_base_' + name)
         if (normals(q).reshape(n, m, 3)[n // 2, m // 2] * nn[n // 2, m // 2]).sum() < 0: q.flip()
-        q.line = np.zeros(len(q.v)); N = normals(q).reshape(n, m, 3); N[0] = N[1]; q.nrm = N.reshape(-1, 3); q = solidify(q, .030); q.how = dict(loose=1.5); return q      # 거의 다발에 덮이는 면. 한 점으로 모이는 첫 줄은 다음 줄의 방향으로 두께를 줌
+        q.line = np.zeros(len(q.v)); N = normals(q).reshape(n, m, 3); N[0] = N[1]; q.nrm = N.reshape(-1, 3); q = solidify(q, .030); q.how = dict(loose=THIN); return q      # 거의 다발에 덮이는 면. 한 점으로 모이는 첫 줄은 다음 줄의 방향으로 두께를 줌
     mir = lambda c: c * [-1, 1]; top = np.array([[-a0 * f, y] for f, y in ((1, 125), (.55, 122.6), (0, 121.6))]); out = {}
     # 가운데: 위쪽 끝은 가르마 (왼쪽 끝 - 가운데 - 오른쪽 끝)
     n, m = 25, 23; L, R = even(cL, n), even(np.concatenate([mir(cL[:1]), cR]), n); u = np.linspace(0, 1, m); G = L[:, None] * (1 - u[None, :, None]) + R[:, None] * u[None, :, None]; w = 1 - np.linspace(0, 1, n)[:, None]
     G[..., 1] += w ** 2 * (np.interp(np.abs(G[0, :, 0]), [0, a0 * .55, a0], [121.6, 122.6, 125.0]) - G[0, :, 1]) + (1 - w) ** 3 * (low(G[-1, :, 0]) - G[-1, :, 1]); G[..., 0] += (2 * u - 1)[None] * 1.4 * (1 - w) ** .5; A, Y = np.radians(G[..., 0]), G[..., 1]; p, nn = front(A, Y)
     q = grid(p + nn * .001, uv=UF(A, Y), mat='hair_front', name='front_base_C')
     if (normals(q).reshape(n, m, 3)[n // 2, m // 2] * nn[n // 2, m // 2]).sum() < 0: q.flip()
-    q.line = np.zeros(len(q.v)); q = out['bangC'] = solidify(q, .030); q.how = dict(loose=1.5)
+    q.line = np.zeros(len(q.v)); q = out['bangC'] = solidify(q, .030); q.how = dict(loose=THIN)
     out['bangR'] = patch(arch, cL, 'R', 27, 21, .002, wide=(1.2, 0)); out['bangL'] = patch(cR, mir(arch), 'L', 27, 21, .002, wide=(0, 1.2))
     # 구레나룻: 가운데 가르마에서 머리띠를 따라 옆으로 돌아 내려옴. 안쪽 선 = 가르마와 결 선, 바깥 선 = 머리띠 밑과 뒤쪽 끝
     inner = np.concatenate([head, arch]); a = np.linspace(0, 98, 160); outer = np.concatenate([np.stack([-a, yb(a)], 1), [[-98.0, float(low(98.0))]]]); n, m = 61, 19; e_ = np.linspace(0, 1, n)
     I_, O_ = even(inner, n), even(outer, n); u = 1 - (1 - np.linspace(0, 1, m)) ** 1.2; G = I_[:, None] * (1 - u[None, :, None]) + O_[:, None] * u[None, :, None]; G[..., 1] += e_[:, None] ** 4 * (low(G[-1, :, 0]) - G[-1, :, 1]); A, Y = np.radians(G[..., 0]), G[..., 1]; p, nn = front(A, Y)
     q = grid(p + nn * .004, uv=UF(A, Y), mat='hair_front', name='front_base_side')
     if (normals(q).reshape(n, m, 3)[n // 2, m // 2] * nn[n // 2, m // 2]).sum() < 0: q.flip()
-    q.line = np.zeros(len(q.v)); q = solidify(q, .030); out['sideR'] = q; r = q.mirror(); r.uv = q.uv * [-1, 1] + [1, 0]; out['sideL'] = r; q.how = r.how = dict(loose=1.5); return out
+    q.line = np.zeros(len(q.v)); q = solidify(q, .030); out['sideR'] = q; r = q.mirror(); r.uv = q.uv * [-1, 1] + [1, 0]; out['sideL'] = r; q.how = r.how = dict(loose=THIN); return out
 
 
 HAIRLINE = prof([(0, 151), (14, 150), (28, 154), (44, 166), (58, 182), (72, 197), (79, 213), (83, 243), (87, 284), (92, 300), (101, 304), (112, 305)])      # 이마선 (각도 -> 높이). 옆은 귀 앞으로 내려오고, 귀 뒤에서는 턱 뒤까지 내려와 구레나룻과 뒷머리 사이로 맨살이 보이지 않게 함
@@ -258,7 +259,7 @@ def scalp():
     sd = smooth(l0 - 13, l0 + 1, np.broadcast_to(aa, Y.shape)) * smooth(278, 254, Y); s = np.clip((Y - mid) / (low - mid), 0, 1); r = (R - 5.6) * (1 - smooth(.25, 1, s)) + (F + 2.7) * smooth(.25, 1, s); r = np.minimum(r, R - (4.8 if DETAIL >= 1 else 6.5 if DETAIL >= .45 else 8.5)); r[:2] = (dm - 1.7)[:2]; r = r * (1 - sd) + (dm - 1.7) * sd      # 머리띠에 가려지는 자리에서 한 단 내려가, 앞머리 바탕보다 늘 안쪽에 있음
     pos = lambda r: H(CX + r * np.sin(A), Y, CD(Y) - r * np.cos(A)); V = (Y - top) / (low - top)
     m = shell(pos(r)[::-1], pos(r - 2.4)[::-1], uv=np.stack([(np.broadcast_to(u, Y.shape) + 2) / 4, .10 + .78 * V], -1)[::-1], line=(.7 * smooth(.35, .8, V))[::-1], mat='hair_lock', name='scalp')
-    m.col = np.repeat((rgb('#4862ac') * np.array([.86, .89, .95]))[None], len(m.v), 0); m = orient(m); m.how = dict(loose=2.4); return m      # 앞머리를 떼어야 보이는 곳
+    m.col = np.repeat((rgb('#4862ac') * np.array([.86, .89, .95]))[None], len(m.v), 0); m = orient(m); m.how = dict(loose=dict(web=2.4, mmd=1.8, vrc=1.2)); return m      # 앞머리를 떼어야 보이는 곳
 
 
 NAPE = prof([(0, 330), (23, 329), (45, 326), (68, 319), (91, 311), (102, 307)])      # 목덜미 머리의 끝 (뒤 가운데에서 잰 각도 -> 높이). 깃 위에서 끝나, 고개를 돌려도 깃을 스치지 않음
@@ -378,7 +379,7 @@ def back_hair():
         m.col = np.array([.74, .78, .87]) * (1 - k_) + np.array([.97, .97, .99]) * k_
         f_ = np.tile((smooth(.02, .55, np.broadcast_to(ph, Y.shape)) * smooth(258, 330, Y) * smooth(1.0, .45, np.linspace(0, 1, ny)[:, None]))[::-1].reshape(-1), len(m.v) // Y.size)[:, None]      # 가장자리는 모두 겉면 색으로 풀림 (끝이 잘린 판으로 보이지 않게)
         m.col = 1 - (1 - m.col) * f_
-        m.line = np.zeros(len(m.v)); m = orient(m); m.how = dict(loose=2.4, share=('back_inner', -1)); out.append(m)
+        m.line = np.zeros(len(m.v)); m = orient(m); m.how = dict(loose=dict(web=2.4, mmd=2.0, vrc=1.5), share=('back_inner', -1)); out.append(m)
 
     # 삐져나온 가는 가닥: 귀 뒤 좌우 (원본의 고리 모양 틈)
     for s in (1, -1):
@@ -403,8 +404,8 @@ def side_strands():
             def face_(ts, X): a = np.radians(q(CHIN + (CH - X[:, 1]) * 100)); return np.stack([np.sin(a) * s, 0 * a + .05, np.cos(a)], 1)
             out.append(lock(name + t_, H(CX + p[:, 0] * s, p[:, 1], p[:, 2]), w, th, face_, col=grad, wprof=list(zip(np.linspace(0, 1, 60), np.interp(y, b[:, 0], b[:, 1]))), sec=section(res(k.get('nu', 13), 6), 1.0, .34, .85), **k))      # 속은 납작하게: 옷 위에 얹히는 쪽
         # 뿌리는 위쪽 큰 가닥의 끝 바로 위에서, 뺨에 붙은 자리에서 시작 (더 올리면 위쪽 가닥이 흔들릴 때 밖으로 비집고 나옴)
-        add('front_strand', [(86, 272, 846), (85, 284, 845), (83, 295, 843.5), (80.5, 306, 841), (78, 320, 838), (75.5, 333, 833), (71, 346, 824), (65, 359, 813.5), (61.5, 371, 806), (63, 382, 802.5), (68.5, 393, 801.5), (73.5, 402, 801), (72, 410, 798), (65, 415, 794.5), (55, 418, 790)],
-            [(300, 51), (330, 49), (350, 45), (370, 34), (388, 32), (402, 38), (418, 30)], 18, [(272, .5), (282, .85), (292, .98), (306, 1), (335, 1), (347, .92), (359, .85), (371, .82), (382, .77), (393, .67), (402, .57), (410, .46), (415, .29), (418, .02)], 7.5, var=2, n=46)
+        add('front_strand', [(86, 272, 846), (85, 284, 845), (83, 295, 843.5), (80.5, 306, 841), (78, 320, 838), (75.5, 333, 833), (71, 346, 823.5), (65, 359, 812), (61.5, 371, 804.5), (63, 382, 801.5), (68.5, 393, 801.5), (73.5, 402, 801), (72, 410, 798), (65, 415, 794.5), (55, 418, 790)],
+            [(300, 51), (330, 49), (350, 42), (368, 30), (388, 30), (402, 38), (418, 30)], 18, [(272, .5), (282, .85), (292, .98), (306, 1), (335, 1), (347, .92), (359, .85), (371, .82), (382, .77), (393, .67), (402, .57), (410, .46), (415, .29), (418, .02)], 7.5, var=2, n=46)
         add('front_strand_b', [(97, 268, 867), (96, 280, 866), (94.5, 292, 862.5), (92.5, 305, 858.5), (91, 320, 854), (91.5, 333, 849), (92, 344, 842), (90.5, 352, 834.5), (87.5, 359, 827.5), (82, 365, 821), (73.5, 370, 815.5)],
             [(300, 58), (330, 56), (350, 54), (371, 45)], 11.5, [(268, .5), (280, .9), (292, 1), (325, 1), (335, .95), (344, .78), (352, .58), (359, .44), (365, .33), (370, .02)], 6, var=3, n=38, nu=11)
         add('front_strand_c', [(70, 322, 827), (65, 338, 818), (58.5, 352, 808.5), (52.5, 366, 797), (49.5, 376, 792.5), (51, 384, 791.5), (58, 391, 793.5)], [(330, 40), (360, 26), (391, 24)], 5.0, [(322, .3), (336, 1), (376, .85), (384, .6), (391, .02)], 5, var=1, n=30, nu=9)

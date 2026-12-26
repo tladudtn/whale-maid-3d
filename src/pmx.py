@@ -207,7 +207,7 @@ def physics(B_, K):
     R, J, ri = [], [], {}
     BODY, HAIR, SKIRT, SOFT, LEG, ARM, TAIL, LOCK, CHEST = range(9)      # LOCK 옆머리, CHEST 가슴 앞 옷
     ALL = lambda *g: sum(1 << i for i in g)
-    HIT = {BODY: ALL(HAIR, LOCK), HAIR: ALL(BODY), LOCK: ALL(BODY, CHEST), CHEST: ALL(LOCK), SKIRT: ALL(LEG, TAIL), SOFT: 0, LEG: ALL(SKIRT), ARM: 0, TAIL: ALL(SKIRT)}
+    HIT = {BODY: ALL(HAIR, LOCK), HAIR: ALL(BODY), LOCK: ALL(BODY, CHEST, ARM), CHEST: ALL(LOCK), SKIRT: ALL(LEG, TAIL), SOFT: 0, LEG: ALL(SKIRT), ARM: ALL(LOCK), TAIL: ALL(SKIRT)}
 
     def rigid(name, bone, shape, size, p, rot, group, mass=0.0, damp=(.5, .5), kind=0, friction=.5):
         ri[name] = len(R)
@@ -228,10 +228,11 @@ def physics(B_, K):
     capsule('首', '首', pos('首'), pos('頭'), 17 * px_, group=BODY)
     rigid('上半身2', '上半身2', 1, (52 * px_, 40 * px_, 42 * px_), P(0, 424, 848), (0, 0, 0), BODY)
     rigid('上半身', '上半身', 1, (50 * px_, 30 * px_, 44 * px_), P(0, 505, 848), (0, 0, 0), BODY)
-    # 가슴 앞 옷과 앞치마 프릴: 옆머리가 옷 속으로 들어가지 않게 (옆머리하고만 부딪힘)
+    # 가슴 앞 옷과 앞치마 프릴, 가슴 리본: 옆머리가 옷 속으로 들어가지 않게 (옆머리하고만 부딪힘). 팔을 들면 소매도 옆머리를 밀어냄
     rigid('胸', '上半身2', 0, (85 * px_, 0, 0), P(0, 405, 862), (0, 0, 0), CHEST)
     for j, s in (('左', 1), ('右', -1)):
         rigid(j + '胸', '上半身2', 0, (100 * px_, 0, 0), P(72 * s, 405, 912), (0, 0, 0), CHEST)
+        rigid(j + '胸リボン', '上半身2', 0, (19 * px_, 0, 0), P(20 * s, 381, 802), (0, 0, 0), CHEST)      # 가슴 리본의 두 날개
     rigid('下半身', '下半身', 0, (54 * px_, 0, 0), P(0, 610, 852), (0, 0, 0), LEG)
     for j in '左右':
         rigid(j + '肩', j + '肩', 0, (24 * px_, 0, 0), pos(j + '腕'), (0, 0, 0), BODY)

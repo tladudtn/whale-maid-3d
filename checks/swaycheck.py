@@ -11,13 +11,13 @@ import rig
 import sway
 from riglab import RigLab
 
-# (1) 머리카락 끝 흔들림 폭 (px, 머리에서 본 끝점). v5.1 에서 잰 값의 약 1.15배: CPU 차이는 지나가고, 숫자를 만지면 걸리게.
+# (1) 머리카락 끝 흔들림 폭 (px, 머리에서 본 끝점. 옆머리만 가슴에서 봄: v5.5 부터 가슴 앞 옷에 얹혀 있어, 고개만 움직여도 머리에서 본 폭이 커짐). v5.1 에서 잰 값의 약 1.15배: CPU 차이는 지나가고, 숫자를 만지면 걸리게.
 #     참고로 '끝이 너무 흔들림' 말을 들었던 v4.5 는 걷기 77 / 118 / 37 / 61, 달리기 172 / 284 / 124 / 73 (docs/physics.md)
 HAIR_MAX = {
-    #        뒷머리 가운데, 뒷머리 바깥, 옆머리, 바보털
-    'walk': (36, 44, 33, 23),        # v5.1: 31, 38, 28, 19
-    'run':  (80, 175, 60, 38),       # v5.1: 69, 151, 51, 32
-    'turn': (100, 130, 45, 46),      # v5.1: 87, 112, 38, 39
+    #        뒷머리 가운데, 뒷머리 바깥, 옆머리(가슴에서), 바보털, 앞머리
+    'walk': (36, 44, 38, 23, 10),    # v5.4: 31, 38, 34, 18, - / v5.5: 31, 38, 32, 18, 8
+    'run':  (80, 175, 63, 38, 15),   # v5.4: 69, 151, 55, 32, - / v5.5: 69, 151, 53, 32, 12
+    'turn': (100, 130, 80, 46, 18),  # v5.4: 87, 112, 73, 39, - / v5.5: 87, 112, 56, 39, 15
 }
 # (2) 꼬리 끝(여섯째 마디의 끝)의 좌우 자리, 골반에서 본 px
 TAIL_REST = 2.0                                              # 서 있을 때: 한쪽으로 쏠리면 안 됨 (사용자 요청)
@@ -26,7 +26,7 @@ TAIL_SIDE = {'walk': 105, 'run': 135, 'turn': 135}        # 좌우 가장 먼 �
 BOW_LOOP = 3.0                                               # 허리 리본의 고리·매듭: 단단한 조각 (뼈 하나씩)
 BOW_TAIL = 8.0                                               # 늘어진 꼬리: 뼈 세 개로 휘는 만큼만
 SKIRT_RIBBON = 85.0                                          # 치마 리본은 치마 천의 무게를 따라가 늘어남: v5.1 값(73.9%)의 약 1.15배. 줄이려면 리본에 제 뼈를 줘야 함
-EDGE_MIN = .0015                                             # 0.15px 보다 짧은 변은 비율이 뜻이 없어 뺌
+EDGE_MIN, SKIRT_EDGE = .0015, .02                            # 0.15px 보다 짧은 변은 비율이 뜻이 없어 뺌. 늘어나는 것이 정해진 치마 리본은 눈에 보이는 2px 이상의 변만
 
 RESET = "r.clip = null; r.clock = 0; r.acc = 0; r.wind = 0;"  # 앞에서 돌린 것에 결과가 달라지지 않게
 TAIL_JS = """([id, sec]) => { const r = window.model.rig, H = r.id.hips, i = r.id.tail6, v = r.X[0].clone(), q = r.W[0].clone(), out = []; %s
@@ -56,9 +56,9 @@ def ribbons(root):
     return out + [('치마 리본', m, edges(m.tri())) for m in P['skirtRibbons']]
 
 
-def stretch(m, e, M):
+def stretch(m, e, M, least=EDGE_MIN):
     """변 길이 변화의 가장 큰 비율 (%). M: [장면, 뼈, 3, 4]"""
-    l = np.linalg.norm(m.v[e[:, 0]] - m.v[e[:, 1]], axis=1); e, l = e[l > EDGE_MIN], l[l > EDGE_MIN]
+    l = np.linalg.norm(m.v[e[:, 0]] - m.v[e[:, 1]], axis=1); e, l = e[l > least], l[l > least]
     u, j = np.unique(e, return_inverse=True); e = j.reshape(e.shape); worst = 0.0
     for F in M:
         v = rig.deform(m.v[u], m.bi[u], m.bw[u], F); worst = max(worst, float(np.abs(np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1) / l - 1).max()))
@@ -77,7 +77,7 @@ def main():
     print('[머리카락 끝 흔들림 폭 px, 잰 값/기준]')
     for clip, lim in HAIR_MAX.items():
         L.pg.evaluate("() => { const r = window.model.rig; %s }" % RESET)
-        q = sway.sway(L, (clip,))[clip]
+        q = sway.sway(L, (clip,))[clip]; L.pg.evaluate("() => { const r = window.model.rig; %s window.frame_ = 'chest'; }" % RESET); q['옆머리'] = sway.sway(L, (clip,))[clip]['옆머리']; L.pg.evaluate("() => { window.frame_ = 'head'; }")
         print(f'  {clip:5s} ' + ' · '.join(f'{g} {over(f"{clip} {g}", q[g][0], l, "px")}' for (g, _), l in zip(sway.GROUP, lim)))
 
     print('[꼬리 끝 좌우 px]')
@@ -91,7 +91,7 @@ def main():
     worst = {}
     for clip, sec in (('run', 3), ('dance', 17)):
         M = np.array(L.pg.evaluate(MATS_JS, [clip, sec])); M = M.reshape(len(M), -1, 3, 4)
-        for k, m, e in R: worst[k] = max(worst.get(k, 0), stretch(m, e, M))
+        for k, m, e in R: worst[k] = max(worst.get(k, 0), stretch(m, e, M, SKIRT_EDGE if k == '치마 리본' else EDGE_MIN))
     L.close()
     for k, lim in (('허리 리본 고리·매듭', BOW_LOOP), ('허리 리본 꼬리', BOW_TAIL), ('치마 리본', SKIRT_RIBBON)):
         if k not in worst: bad.append(f'{k} 조각을 찾지 못함'); continue
