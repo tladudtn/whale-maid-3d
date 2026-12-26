@@ -12,7 +12,7 @@ PY = sys.executable; W = 'build/check'; BASE = 'checks/baseline'
 py = lambda s: [PY, *s.split()]
 CHECKS = {                                                   # 이름: (설명, 명령들, 꼭 지켜야 하는 것: 결과에 있어야 하는 글(정규식, 몇 번) 또는 있으면 안 되는 글)
     'closed': ('닫힌 메시', [py('checks/closed.py')], [(r'열린 메시 \[\]', 3)], None),
-    'thin': ('줄인 세 판: 좌우 손, 밑단 프릴, 정밀 모델과의 거리', [py('checks/thin.py'), py('tools/slimcheck.py')], [(r'^줄인 판 이상 없음$', 1)], None),
+    'thin': ('줄인 세 판: 좌우 손가락, 밑단 프릴, 정밀 모델과의 거리', [py('checks/thin.py'), py('tools/slimcheck.py')], [(r'^줄인 판 이상 없음$', 1)], None),
     'eyes': ('눈 메시의 칸과 가운데 정렬', [py('checks/eyes.py')], [(r'^눈 격자 기준 안$', 1)], None),
     'valid': ('GLB, VRM 형식', [['node', 'checks/validate.cjs', 'build/whale_maid.vrm', 'out/whale_maid_v4.glb']], [(r'errors 0 ', 2)], None),
     'pmx': ('PMX 형식', [py('checks/pmx_read.py build/pmx/whale_maid.pmx')], [(r'문제 \[\] \| 열린 변 0 홀수 변 0', 1)], None),
@@ -23,7 +23,7 @@ CHECKS = {                                                   # 이름: (설명, 
     'page': ('뷰어 페이지, 휴대폰 크기', [py('checks/page.py'), py('checks/mobile.py')], [(r'오류 없음', 2), (r'셰이더 이름 겹침: 없음 \| 빈 재질: 0', 1)], None),
     'strict': ('까다로운 휴대폰 드라이버 흉내', [py(f'checks/strict.py out/model.html {W}/strict_{m}.png {m}') for m in ('names', 'tones', 'all')], [(r'오류 없음', 3)], None),
     'site': ('공유용 페이지 = 뷰어 페이지', [py('checks/sitetest.py')], [(r'다른 픽셀 0 /', 7)], r'다른 픽셀 [1-9]'),
-    'leak': ('옷 밖으로 나온 몸', [py('checks/leak.py')], [], None),
+    'leak': ('옷 밖으로 나온 몸', [py('checks/leak.py')], [(r'보이는 몸 +0\.0px²', 11)], None),
     'hairgap': ('두상-머리카락 간격', [py('checks/hairgap.py')], [(r'^간격 기준 안$', 1)], None),
     'sway': ('흔들림 폭, 단단한 리본', [py('checks/swaycheck.py')], [(r'^흔들림 기준 안$', 1)], None),
     'tail_web': ('꼬리-치마 (웹)', [py('checks/pierce.py web')], [], None),

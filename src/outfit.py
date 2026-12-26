@@ -290,11 +290,14 @@ def petticoat():
     Po, Pi = P + n * th, P - n * th
     if ((Po - Pi)[-1] * nout).sum() < 0:                     # 바깥 면이 먼저
         Po, Pi = Pi, Po
-    m = tube_shell(Po, Pi, frill_uv(ph, ww, P.shape[:2]), mat='frill', name='petticoat', line=np.broadcast_to(smooth(.10, .22, ww), P.shape[:2])); m.how = dict(wave=nw); return m
+    m = tube_shell(Po, Pi, frill_uv(ph, ww, P.shape[:2]), mat='frill', name='petticoat', line=np.broadcast_to(smooth(.10, .22, ww), P.shape[:2])); m.how = dict(wave=nw, cols=dict(vrc=(*(12 * i + j for i in range(nw) for j in (0, 5, 7)), 12 * nw)), lines=dict(vrc=(0, 3, 7, 8))); return m      # VRChat 판: 물결마다 3칸. 4칸이면 안쪽 골이 0.7px 더 들어와, 달릴 때 꼬리가 스침 (1 → 7장면)
 
 
-# VRChat 판의 치마에 남길 줄: 겉감(25~46, 허리에서 밑단)과 안감(48~69, 밑단에서 허리)이 같은 높이의 줄을 씀. 치마 뼈가 두 마디뿐이라 크게 꺾이는데, 줄이 서로 다르면 안감이 겉감을 뚫고 비침
-SKIRT_LINES = (lambda o: (*o, 47, *(94 - i for i in o[::-1])))((25, 26, 28, 31, 35, 39, 42, 45, 46))
+# VRChat 판의 원피스에 남길 줄: 0~24 깃에서 허리, 25~46 치마(허리에서 밑단), 47~93 안감(밑단에서 깃). 치마의 겉감과 안감(48~69)은 같은 높이의 줄을 씀. 치마 뼈가 두 마디뿐이라 크게 꺾이는데, 줄이 서로 다르면 안감이 겉감을 뚫고 비침
+SKIRT_LINES = (lambda o: (0, 3, 5, 9, 13, 16, 21, *o, 47, *(94 - i for i in o[::-1]), 72, 76, 78, 80, 83, 86, 89, 90, 91, 93))((25, 26, 28, 31, 35, 39, 42, 45, 46))
+SKIRT_COLS = (lambda o: (*o, 72, *(144 - i for i in o[::-1])))((0, 5, 8, 13, 17, 23, 26, 31, 36, 41, 45, 48, 53, 56, 59, 65, 70))      # 남길 칸 (72 가 등 가운데). 꼬리가 지나가는 자리라 가운데 둘은 좁게
+# 웹 판의 원피스에 남길 줄: 0~46 겉(깃에서 밑단), 47~93 안감(밑단에서 깃). 두 판 모두 손수 정함: 오차에 맡기면 다른 곳(손, 앞치마)의 작은 변화로 고르는 줄이 바뀌어, 웹에서 겨드랑이 높이(18~23)의 줄이 통째로 빠지고 살이 보였음 (v5.6 을 만들다가). 원피스의 줄 수나 어깨 모양을 바꾸면 checks/leak.py 와 tools/slimcheck.py 로 다시 고를 것
+DRESS_LINES = (0, 1, 3, 4, 6, 9, 11, 14, 18, 21, 23, 25, 26, 27, 28, 29, 32, 33, 36, 39, 40, 43, 46, 47, 48, 51, 56, 61, 66, 69, 72, 76, 78, 80, 83, 87, 89, 90, 91, 93)
 
 
 def dress():
@@ -303,7 +306,7 @@ def dress():
     # 어깨 둘레: 소매 속에 들어가는 몸판과 그 안감은 몸 쪽으로 더 넣음. 팔을 많이 내리거나 들 때 소매 밖으로 올라오지 않게
     n = normals(grid(Po)).reshape(Po.shape); n *= np.sign((n * (Po - Po.mean(1, keepdims=True))).sum()); x, y, d = np.abs(Po[..., 0]) / SX, SOLE - Po[..., 1] / SX, NECK_D - Po[..., 2] / SX
     w = smooth(36, 45, x) * smooth(112, 98, x) * smooth(352, 360, y) * smooth(450, 426, y); Pi = Pi - n * (w * 10 * SX)[..., None]
-    P = np.concatenate([Pi[:1], Po, Pi[-1:]]); body_ = lattice.loop([dict(P=P, uv=np.concatenate([uv[:1], uv, uv[-1:]]), mat='dress', lip=(1, 1)), dict(P=Pi[::-1], mat='lining', col=LINING, loose=(1, 3))], 'dress', sym=True, lines=dict(vrc=SKIRT_LINES))
+    P = np.concatenate([Pi[:1], Po, Pi[-1:]]); body_ = lattice.loop([dict(P=P, uv=np.concatenate([uv[:1], uv, uv[-1:]]), mat='dress', lip=(1, 1)), dict(P=Pi[::-1], mat='lining', col=LINING, loose=(1, 3))], 'dress', sym=True, lines=dict(web=DRESS_LINES, vrc=SKIRT_LINES), cols=dict(vrc=SKIRT_COLS))
     return [lattice.stack([body_] + [f(s) for f in (sleeve, cuff, gusset) for s in (1, -1)] + collar() + [apart(cuff_frill(1)), apart(cuff_frill(-1)), petticoat()], 'dress')]
 
 

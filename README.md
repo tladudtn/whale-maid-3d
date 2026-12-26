@@ -12,9 +12,9 @@
 
 | 판 | 결과 | 삼각형 |
 |---|---|---|
-| 웹 뷰어 (html + js) | `out/model.html`(파일 하나), `out/site/`(공유용), `out/whale_maid_v4.glb` | 97,938 |
+| 웹 뷰어 (html + js) | `out/model.html`(파일 하나), `out/site/`(공유용), `out/whale_maid_v4.glb` | 96,470 |
 | MMD | `out/release/whale_maid_v4_MMD.zip` (PMX, 물리, 동작 8개와 이어 붙인 것) | 61,662 |
-| VRChat | `out/release/whale_maid_v4_VRChat.zip` (VRM, FBX, blend, 표정 묶음). PC 성능 등급 Good | 47,384 |
+| VRChat | `out/release/whale_maid_v4_VRChat.zip` (VRM, FBX, blend, 표정 묶음). PC 성능 등급 Good | 47,268 |
 
 공개된 뷰어: <https://claude.ai/artifact/2CqEmhtSxe12FAgJVEEMRU>
 

@@ -80,7 +80,7 @@ def facts(checks):
     if f'v{V} 의 결과' not in text('checks/run.py'): say('checks/run.py', 1, f'머리말의 판 번호가 v{V} 이 아님')
     tot = rows('closed', 'build/'); tri = [int(num(l.split('삼각형')[1])[0]) for l in tot]; mesh = int(num(tot[0].split('메시')[1])[0]); has(C, '| 삼각형 |', *(f'{t:,}' for t in tri)); has(C, '로 파츠', f'메시 {mesh}개'); has(T, '| 옷 부품이 너무 많음 |', f'({mesh}개)'); has('docs/history.md', f'| v{V} |', *(f'{a} {t:,}' for a, t in zip(('웹', 'MMD', 'VRChat'), tri)))
     for k, t in zip(('| 웹 뷰어', '| MMD | `out/', '| VRChat | `out/'), tri): has(R, k, f'{t:,}')
-    web, _, vrc = [dict(re.findall(r'(\w+) ([\d,]+)', l.split(':')[1])) for l in rows('closed', '   파츠별')]; has(N, '지금 면이 많은 파츠(웹)', *(f'{a} {web[k]}' for a, k in (('몸·속바지', 'base'), ('뒷머리', 'hairBack'), ('원피스', 'dress'), ('앞치마·벨트', 'apron'), ('얼굴·목', 'face')))); has(N, '- VRChat 판은', f'{tri[2]:,}개', *(f'{a} {vrc[k]}' for a, k in (('몸', 'base'), ('원피스', 'dress'), ('뒷머리', 'hairBack'), ('앞치마', 'apron'))))
+    web, _, vrc = [dict(re.findall(r'(\w+) (\d[\d,]*)\b', l.split(':')[1])) for l in rows('closed', '   파츠별')]; has(N, '지금 면이 많은 파츠(웹)', *(f'{a} {web[k]}' for a, k in (('몸·속바지', 'base'), ('뒷머리', 'hairBack'), ('원피스', 'dress'), ('앞치마·벨트', 'apron'), ('얼굴·목', 'face')))); has(N, 'Excellent(3.2만 이하)까지', f'{tri[2]:,}개', *(f'{a} {vrc[k]}' for a, k in (('몸', 'base'), ('원피스', 'dress'), ('뒷머리', 'hairBack'), ('앞치마', 'apron'))))
     D = [num(l.split('|', 1)[1].replace('99%', '')) for l in rows('thin', 'build/')]; has(C, '| 정밀 모델과의 거리', *(f'{n(d[0], 3)} / {n(d[1])}px' for d in D)); has(C, '| 기본 자세에서 비집고', ' | '.join(str(int(d[2])) for d in D[:2]) + f' | {int(D[2][2])}')
     # 삼면도와의 겹침, 윤곽, 눈·입·턱
     U = [num(l)[:3] for k in ('front', 'side', 'back') for l in rows('views', k + ' 겹침')]; has(C, '삼면도 겹침(IoU)', *(f'{a} {n(u[0], 3)}' for a, u in zip(('앞', '옆', '뒤'), U))); has(C, '그래서 뒤쪽 겹침(IoU', f'(IoU {n(U[2][0], 3)})'); has(F, '| IoU (', ' | '.join(f'{u[0]:.3f}' for u in U)); has(F, '| 원본만 / 모델만 |', ' | '.join(f'{n(u[1], 3)} / {n(u[2], 3)}' for u in U))
@@ -98,6 +98,10 @@ def facts(checks):
     for k, a in (('walk', '| 걷기 머리 '), ('run', '| 달리기 | '), ('turn', '| 돌기 | ')): has(P, a + ('' if k == 'walk' else sw[k][0] + ' / ' + sw[k][1] + ' / ' + sw[k][2]), ' / '.join(sw[k][:5]) + 'px', ' / '.join(lim[k][:5]))
     has(P, '| 꼬리 서 있기 / 걷기', ' / '.join(f'{x:.0f}' for x in tl[:4]) + 'px'); sk = one('치마 리본'); has(P, '| 허리 리본 고리·매듭 / 꼬리, 치마 리본 |', f"{n(one('고리·매듭'), 1)} / {n(one('허리 리본 꼬리'), 1)} / {sk:.0f}%")
     for d, k in ((C, '- 치마 앞의 작은 리본은'), (N, '- 치마 앞의 작은 리본 둘은'), (P, '- 치마 리본: 흔들림 뼈가 없고')): has(d, k, f'최대 {sk:.0f}%')
+    q = row('limbs', 'dance'); g = lambda k: (re.search(k + r' (\d+)장면', q) or [0, '0'])[1]; has(N, '- 춤에서 손이 치마를', f"치마를 {g('손-치마')}장면", f"앞머리를 {g('소매-앞머리')}장면", f"{num(q)[0]:.0f}장면 가운데")
+    # 예전 판보다 나빠진 채로 남은 것
+    hit = lambda k, w, c='': sum(int(re.search(r'뚫린 장면 (\d+)', l)[1]) for l in rows(f'hair_{k}', c) if re.search(r'\b' + w + ':', l)); fold = num(row('shoulder', 'build/parts.pkl dress').split('위45')[1]); face = num(row('fold', '  화남+ou'))[0]
+    has(C, '- 예전 판보다 나빠진 채로 남은 것', f'→ {face:.1f}px²', f"→ {hit('vrm', '리본', 'twist')}/80)", f'→ {fold[0]:.0f}, 위 80도 1873 → {fold[2]:.0f})', f"→ {hit('mmd', '리본')})", f"→ {hit('vrm', '옆머리', 'twist')}/80)", f"→ {rib[0]['치마 리본 왼'].split()[0]})", f'→ {tl[2]:.0f}px', f'34 → {r[2][0][0]}, 대신 깊이는 4.6 → {vs(r[2][0][1])}')
     # 빠른 동작 (checks/skirt.py)
     for b, a in (('fast_web', '웹'), ('fast_mmd', 'MMD'), ('fast_vrm', 'VRChat')):
         for c, w in (('flip', '백덤블링'), ('run', '달리기')):
@@ -127,6 +131,7 @@ def constants():
                  ('허벅지 .43/.45, 종아리 .40/.33, 구두 .33/.30', "0.43, 0.45, 5], [I['knee' + s], I['foot' + s], 0.40, 0.33, 4], [I['foot' + s], I['toe' + s], 0.33, 0.30, 2]"), ('종아리 .29, 구두 .33', "[[I['knee' + s], I['foot' + s], 0.29, 4], [I['foot' + s], I['toe' + s], 0.33, 2]]"), ('(`lift`, 여유 `gap` .36)', 'gap = 0.36'), ('마디 길이의 16% 까지만', 'm = len * 0.16'), ('(.6 라디안 넘게)만', 'Math.min(by, 2 * by - 0.6)'), ('한 화면에 최대 5번', 'STEP * 5'), ('`STEP = 1/60`', 'const STEP = 1 / 60')): pair(P, a, W, b)
     has(P, '- 사슬 9개, 마디 3개.', f'[{L(rig.SKIRT_A)}]'); has(P, '| 허리 리본 매듭 (knot) |', f'({rig.BOW_TIE:.3f})'.replace('0.', '.'))
     for r in lean.SPRINGS: a = {'Skirt': '치마', 'WaistRibbon': '허리 리본 꼬리', 'HairBack': '뒷머리와 바보털', 'Tail': '꼬리'}.get(r[0], '옆머리 좌우'); has(P, f'| {a} (`', f'{r[2]:.1f} / {n(r[3])} / {n(r[4])} / {n(r[5])}')
+    pair(P, '(v5.3 에서 90px, 지금 104px)', 'src/lean.py', "'꼬리': ('tail1', (0, 640, 870), 104)"); pair(P, '넓게(높이의 12~90%)', 'src/lean.py', 'SKIRT_BEND = (.12, .90)')
     X = 'src/pmx.py'
     for a, b in (('앞 36/22/20도, 옆(110도 사슬) 24/14/10, 뒤 20/12/10', '((36, 22, 20) if abs(a) < 90 else (24, 14, 10) if abs(a) < 140 else (20, 12, 10))[i - 1]'), ('마디마다 1.0 / .8 / .6, 뒤쪽 세 사슬은 그 8할', 'mass=[1.0, .8, .6][i - 1] * (.8 if rear else 1)'), ('꼬리 질량 .16/.12/.09, 고리 .12', 'mass=[.16, .12, .09][i]'), ('꼬리 굵기의 1.265배', 'ball=[1.265 * float(body.TAIL_R('), ('작게(5/3/2/2/2도)', '((5, 10), (3, 9), (2, 9), (2, 9), (2, 9))')): pair(P, a, X, b)
     for a, b in (('물리를 4초 돌려', 'b.step(4)'), ('최대 5번, 잰 값의 80%(`KEEP`)', 'KEEP = .8'), ('최대 5번, 잰 값의', 'for it in range(5)'), ('평균 처짐이 .8° 넘게', 'if mean > .8')): pair(P, a, 'src/sagfit.py', b)

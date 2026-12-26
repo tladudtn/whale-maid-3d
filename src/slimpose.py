@@ -1,5 +1,7 @@
 """면을 줄일 때 오차를 함께 재는 자세들: 실제 동작에서 가장 크게 움직인 장면 10 + VRChat 에서 흔한 자세 5 (T, 팔 들기, 앞으로 뻗기, 앉기) + 모든 관절을 크게 돌린 자세 4. -> data/slim_pose.npy (자세, 뼈, 3, 4)
-장면은 있던 파일과 같은 것을 다시 고름. 새로 고르려면 --new"""
+장면은 있던 파일과 같은 것을 다시 고름. 새로 고르려면 --new
+지금 파일은 일부러 v5.5 에서 녹화한 것을 둠: 그때의 백덤블링은 치마가 뒤집히고 발목이 크게 꺾여 더 혹독한 시험임. v5.6 의 얌전한 동작으로 다시 녹화했더니 양말이 17칸 → 9칸으로 줄고
+구두 입구가 각졌음. 그래서 뼈 수가 바뀌어 꼭 필요할 때만 돌리고(--force 로 억지로), 그 뒤에는 구두·양말·치마가 거칠어지지 않았는지 봄"""
 import os
 import re
 import sys
@@ -10,8 +12,10 @@ import leak
 import poke
 from riglab import RigLab
 
+OLD = np.load('data/slim_pose.npy') if os.path.exists('data/slim_pose.npy') else None
+if OLD is not None and OLD.shape[1] == len(rig.Skin().bones) and not {'--force', '--new'} & set(sys.argv): raise SystemExit('뼈 수가 그대로라 다시 녹화하지 않음 (이유는 이 파일 맨 위에). 그래도 하려면 --force')
 js = re.search(r'fr = L\.pg\.evaluate\("""(.*?)""", (\[.*?\])\)', open('checks/pierce_hair.py', encoding='utf-8').read(), re.S).group(1)
-K = rig.Skin(); L = RigLab(); A = []; OLD = np.load('data/slim_pose.npy') if os.path.exists('data/slim_pose.npy') else None
+K = rig.Skin(); L = RigLab(); A = []
 for clip, sec, n in (('walk', 3, 1), ('run', 3, 1), ('dance', 17, 3), ('flip', 3, 3), ('turn', 9, 1), ('curtsy', 6, 1)):
     fr = np.array(L.pg.evaluate(js, [clip, sec])).reshape(-1, len(K.bones), 3, 4); H = np.array([K.head[i] for i in range(len(K.bones))]); q = np.einsum('fbij,bj->fbi', fr[..., :3], H) + fr[..., 3]; q = q - q.mean(1, keepdims=True)
     if OLD is not None and '--new' not in sys.argv: pick = [int(np.abs(fr[:, :6] - o[None, :6]).max((1, 2, 3)).argmin()) for o in OLD[len(A):len(A) + n]]      # 전에 고른 장면 그대로 (뼈를 더해도 다른 파츠의 결과가 흔들리지 않게)

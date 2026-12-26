@@ -1,0 +1,7 @@
+웹      손가락의 점 1922  좌우가 0.3px 넘게 다른 점 0 (최대 0.00px)  밑단 위로 나온 프릴 없음
+MMD    손가락의 점 1324  좌우가 0.3px 넘게 다른 점 0 (최대 0.00px)  밑단 위로 나온 프릴 없음
+VRChat 손가락의 점 954  좌우가 0.3px 넘게 다른 점 0 (최대 0.00px)  밑단 위로 나온 프릴 없음
+줄인 판 이상 없음
+build/parts.pkl: 삼각형 96,470 | 벗어난 거리 평균 0.133px, 99% 0.81px | 비집고 나온 표본 2  sidelock_L<-bangs_L 1 | hair_back<-hair_back 1
+build/light.pkl: 삼각형 61,662 | 벗어난 거리 평균 0.257px, 99% 1.36px | 비집고 나온 표본 9  hair_back<-hair_back 3 | headband<-fin_R 3 | sock_L<-shoe_L 1 | shoe_L<-shoe_L 1 | headband<-headband 1
+build/lite.pkl: 삼각형 47,268 | 벗어난 거리 평균 0.336px, 99% 1.68px | 비집고 나온 표본 6  dress<-dress 2 | head<-mouth 1 | eye_white_R<-head 1 | eye_white_L<-head 1 | shoe_L<-shoe_L 1

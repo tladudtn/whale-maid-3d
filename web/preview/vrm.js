@@ -46,13 +46,14 @@ window.begin = () => { const root = vrm.scene; root.userData.y0 ??= root.rotatio
 window.play = (clip, sec, len = 1e9) => { window.begin(); for (let i = 0; i < Math.round(sec * 60); i++) { window.act(clip, i / 60, len); vrm.update(1 / 60); } return vrm.scene.rotation.y - vrm.scene.userData.y0; };
 // 흔들리는 뼈를 한 번 크게 뒤집어 놓고 sec 초 뒤에 제자리로 돌아왔는지: 끝 뼈마다 기본 자세에서 벗어난 거리(m)
 // how: 숫자면 몸을 그만큼(라디안) 순간에 돌림 (모델을 읽은 뒤 돌리는 뷰어가 이렇게 됨), 글이면 뼈마다 아무 방향 (글이 같으면 늘 같은 방향)
-window.kick = (how, sec) => {
+window.kick = (how, sec, walk = 0) => {
   const root = vrm.scene, ends = [], v = new THREE.Vector3(), at = () => { root.updateMatrixWorld(true); return ends.map((o) => root.worldToLocal(o.getWorldPosition(new THREE.Vector3()))); };
   root.traverse((o) => { if (/_end(_[LR])?$/.test(o.name)) ends.push(o); }); window.begin(); vrm.springBoneManager.reset(); const rest = at(), y0 = root.userData.y0;
   if (typeof how === 'number') root.rotation.y = y0 + how;
   else { let h = 2166136261; for (const c of how) h = Math.imul(h ^ c.charCodeAt(0), 16777619); const rnd = () => { h = Math.imul(h ^ (h >>> 15), 2246822519) + 1 | 0; return (h >>> 8) / 8388608 - 1; };
     for (const j of vrm.springBoneManager.joints) { if (!j.child) continue; const a = j.bone.getWorldPosition(new THREE.Vector3()), l = j.child.getWorldPosition(new THREE.Vector3()).distanceTo(a); v.set(rnd(), rnd(), rnd()).normalize().multiplyScalar(l).add(a); j._currentTail.copy(v); j._prevTail.copy(v); } }
   for (let i = 0; i < Math.round(sec * 60); i++) vrm.update(1 / 60);
+  if (walk) { for (let i = 0; i < walk * 60; i++) { window.act('walk', i / 60, walk); vrm.update(1 / 60); } vrm.humanoid.resetNormalizedPose(); window.act('stand', 0, 1); for (let i = 0; i < 120; i++) vrm.update(1 / 60); }      // 걷고 나서 다시 멈춤
   const now = at(), out = {}; ends.forEach((o, i) => { out[o.name] = now[i].distanceTo(rest[i]); }); root.rotation.y = y0; vrm.springBoneManager.reset(); return out;
 };
 // 흔들림까지 계산하면서 뼈 행렬을 모음 (파일 좌표 기준: 기본 자세 -> 지금)
