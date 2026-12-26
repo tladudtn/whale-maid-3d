@@ -10,9 +10,9 @@ const LOCKS = [[1, 0.34, 1], [1.1, 0.38, 0.9], [1.3, 0.42, 0.7], [1.6, 0.46, 0.5
 // 저항 가운데 공기가 아니라 몸과의 사이에서 생기는 몫 (클수록 몸을 바로 따라가고, 갑자기 돌거나 멈출 때만 뒤처짐)
 const BOND = { tail: 0.35, hair: 0.5, bang: 0.6 };
 // 앞머리와 구레나룻 위쪽: 뿌리 마디와 끝 마디의 [되돌아가는 힘, 저항, 처짐, 한계 각도, 관성으로 벌어지는 각도(도)]. 얼굴 앞이라 끝이 살랑이는 만큼만 움직이고, 이마와 뺨 쪽으로는 거의 들어가지 않음(GUARD: 라디안)
-const FRINGE = { bang: [[70, 0.32, 0, 8, 2.6], [60, 0.36, 0, 10, 3.8]], sidelock: [[66, 0.32, 0, 8, 2.6], [54, 0.36, 0, 12, 4.4]] }, GUARD = 0.015;
+const FRINGE = { bang: [[76, 0.34, 0, 7, 2], [66, 0.38, 0, 9, 3]], sidelock: [[72, 0.34, 0, 7, 2], [60, 0.38, 0, 10, 3.4]] }, GUARD = 0.01, SLIDE = 0.3;
 // 머리카락이 고개가 아니라 등(중력)을 따라 늘어지는 정도, 마디마다. 고개를 기울이거나 돌려도 끝은 거의 제자리에 늘어져 있음
-const HANG = { hair: [0.35, 0.3, 0.35, 0.4, 0.45], strand: [0.2, 0.25, 0.3, 0.4], bang: [0.05, 0.07], sidelock: [0.06, 0.10] };
+const HANG = { hair: [0.35, 0.3, 0.35, 0.4, 0.45], strand: [0.2, 0.25, 0.3, 0.4], bang: [0.04, 0.05], sidelock: [0.04, 0.07] };
 const TAIL = [[56, 0.32, 0, 6], [43, 0.29, 0, 10], [34, 0.26, 0, 13], [27, 0.24, 0, 15], [23, 0.22, 0, 15], [21, 0.21, 0, 15], [42, 0.25, 0, 12]], TALL = [1.8, 0.42];
 // 허리 리본. 고리와 꼬리 마디(위에서부터 셋)마다 [되돌아가는 힘, 저항, 관성으로 벌어지는 각도(도)]
 const LOOP = [110, 0.42, 4], TAILS = [[60, 0.42, 5], [70, 0.44, 4], [80, 0.45, 3]], SIDE = 0.7;      // SIDE: 치마가 옆으로 쏠릴 때 꼬리가 따라가는 몫
@@ -60,7 +60,7 @@ export class Rig {
     }
     for (const s of this.soft) { const m = /^(hair)\d_(\d)|^(strand|bang|sidelock)(\d)/.exec(B[s.i].n); if (m) s.hang = HANG[m[1] || m[3]][(m[2] || m[4]) - 1]; }
     // 앞머리: 머리 가운데에서 바깥을 보는 방향. 이 방향으로 잰 자리가 쉬는 자세보다 안쪽(이마, 뺨)으로 들어가지 않게 함
-    for (const s of this.soft) if (this.kind[s.i] === 'bang') { const p = this.h[s.i].clone().add(this.v[s.i]).sub(this.h[this.id.head]); s.guard = new THREE.Vector3(p.x, 0, p.z + 0.15).normalize(); s.gd = V(); }
+    for (const s of this.soft) if (this.kind[s.i] === 'bang') { const p = this.h[s.i].clone().add(this.v[s.i]).sub(this.h[this.id.head]); s.guard = new THREE.Vector3(p.x, 0, p.z + 0.15).normalize(); s.gd = V(); s.gr = V(); }
     this.springs = new Map(this.soft.map((s) => [s.i, s])); this.down = Q();
     this.shift = V(); this.from = null; this.mix = 1; this.clip = null; this.time = 0; this.acc = 0; this.face = {}; this.wind = 0; this.clock = 0; this.tall = TALL; this.bond = BOND;
     // 계산 순서: 몸 -> 꼬리(다리에 밀림) -> 치마(다리와 꼬리에 밀림)와 머리카락
@@ -149,7 +149,7 @@ export class Rig {
       if (!s) continue;
       if (s.sew) { this.drape(s, X, W, steps, reset || still); continue; }
       const len = s.len * this.S[i]; let edge = 0;
-      if (s.guard) { s.gd.copy(s.guard).applyQuaternion(W); edge = a.copy(this.v[i]).applyQuaternion(W).normalize().dot(s.gd) - GUARD; }
+      if (s.guard) { s.gd.copy(s.guard).applyQuaternion(W); s.gr.copy(this.v[i]).applyQuaternion(W).normalize(); edge = s.gr.dot(s.gd) - GUARD; }
       if (s.hang && !reset && !still) W.slerp(this.down, s.hang);
       a.copy(this.v[i]).applyQuaternion(W).normalize();       // 쉬는 방향
       if (reset || still) { s.cur.copy(X).addScaledVector(a, len); s.prev.copy(s.cur); if (s.was) s.was.copy(s.cur); continue; }
@@ -178,7 +178,9 @@ export class Rig {
         if (s.cur.y < s.low) { s.prev.y += (s.low - s.cur.y) * 0.4; s.cur.y = s.low; }
         if (s.arm) for (const h of s.arm) this.push(h, s.cur, 0.06);
         if (s.wall !== undefined) this.keep(s); else if (s.front) this.rest(s, X, W, a, len);
-        else if (s.guard) { const g = edge * len - c.copy(s.cur).sub(X).dot(s.gd); if (g > 0) s.cur.addScaledVector(s.gd, g); }
+        else if (s.guard) {                                  // 옆으로 밀린 만큼(SLIDE 배)은 더 바깥에: 뺨은 둥글어서 옆으로 미끄러지면 살에 파묻힘
+          c.copy(s.cur).sub(X); const n = c.dot(s.gd), l = c.addScaledVector(s.gr, -len).addScaledVector(s.gd, edge * len - n).length(), g = edge * len + SLIDE * l - n; if (g > 0) s.cur.addScaledVector(s.gd, g);
+        }
         s.cur.sub(X); if (s.out) {                            // 치마: 옆 사슬과 이어진 천이라 옆으로는 조금만 밀리고, 다리 위로는 늘 걸쳐짐
           const l = s.cur.dot(this.u.t), m = len * 0.16; if (Math.abs(l) > m) s.cur.addScaledVector(this.u.t, Math.sign(l) * m - l);
           const g = need - this.tilt(s.cur); if (g > 0) s.cur.applyAxisAngle(this.u.t, g);

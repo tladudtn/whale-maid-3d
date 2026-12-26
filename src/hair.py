@@ -170,7 +170,7 @@ ARCH = [(338, 125), (329, 120.8), (320, 124.6), (305, 140), (291, 158), (279, 18
 def front_hair():
     out = []
 
-    def add(name, L, R, th, lift=0.0, n=34, mirror=False, root=0.22, tip=0.35, back=0.5, conv=P, line=1.0, sink=2.2, rise=0.34):
+    def add(name, L, R, th, lift=0.0, n=34, mirror=False, root=0.22, tip=0.35, back=0.5, conv=P, line=1.0, sink=2.2, rise=0.34, loose=1.0):
         n, nu = n + 6, 13                                    # 정밀 모델. 줄이는 것은 lattice.py
         full = lambda t: th * np.clip(t / root, 0, 1) ** 0.8 * np.minimum(1, ((1 - t) / tip + 1e-4)) ** 0.6 + 0.35
         lf = lambda t: (lift + sink) * smooth(0, rise, t) - sink      # 뿌리는 바탕 면 속에서 서서히 솟아 나옴 (다발 끝이 잘린 단으로 보이지 않게)
@@ -183,7 +183,7 @@ def front_hair():
         g = np.concatenate([g, g[:, :1]], 1)
         m.uv = UF(g[..., 0], g[..., 1]).reshape(-1, 2)
         ln = np.repeat((line * np.clip(ts / 0.18, 0.0, 1) * np.clip((1 - ts) / 0.1, .35, 1))[:, None], 2 * nu - 1, 1)
-        m.line = ln.reshape(-1); m.how = dict(cols=LOCK_COLS); out.append(m)
+        m.line = ln.reshape(-1); m.how = dict(cols=LOCK_COLS, loose=loose); out.append(m)
         if mirror: r = m.mirror(); r.uv = m.uv * [-1, 1] + [1, 0]; r.name = name + '_L'; r.how = m.how; out.append(r)
 
     add('bang_center_1', *CB1, 4.4, 0.7)
@@ -199,10 +199,10 @@ def front_hair():
     add('side_1', b1, a1, 6.6, 1.0, n=56, conv=np.asarray, root=0.3, mirror=True)
     a2 = D([(-49, 113.5), (-51, 134), (-53, 160), (-57, 190), (-63, 220), (-68, 250), (-73, 272), (-78, 286), (-84.5, 296.5)])
     b2 = D([(-60, 117.5), (-73, 134), (-80, 160), (-85, 190), (-89, 220), (-92, 250), (-93.5, 270), (-91, 286), (-84.5, 296.5)])
-    add('side_2', b2, a2, 8.0, 1.2, n=50, conv=np.asarray, root=0.6, mirror=True)
+    add('side_2', b2, a2, 8.0, 1.2, n=50, conv=np.asarray, root=0.6, mirror=True, loose=1.6)
     a3 = D([(-66, 121), (-74, 138), (-78, 164), (-81, 194), (-84, 224), (-87, 250), (-90, 272), (-95, 287)])
     b3 = D([(-74, 134), (-82, 152), (-89, 180), (-94, 206), (-97, 230), (-99, 252), (-99.5, 272), (-95, 287)])
-    add('side_3', b3, a3, 7.5, 0.4, n=46, conv=np.asarray, root=0.6, mirror=True)
+    add('side_3', b3, a3, 7.5, 0.4, n=46, conv=np.asarray, root=0.6, mirror=True, loose=1.3)
     # 조각별로 나눔: 앞머리 셋(가운데 C, 캐릭터 왼쪽 L, 오른쪽 R)과 구레나룻 둘. 조각마다 머리띠부터 이마 위까지 빈틈을 메우는 바탕 면이 밑에 깔림
     sets = {k: [m] for k, m in bases().items()}
     for q in out:
