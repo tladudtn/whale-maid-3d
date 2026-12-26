@@ -175,4 +175,4 @@ $P tools/bowrun.py build/r.png v5.1 --wire                 # 허리 리본: 달�
 
 ## 게시
 
-공개 페이지: <https://claude.ai/artifact/2CqEmhtSxe12FAgJVEEMRU> (v5.4 가 올라가 있음). `out/site/` 폴더 전체가 게시본이다. 이 저장소를 고쳐도 페이지는 바뀌지 않는다. 다시 게시하기 전에 `./make.sh check site page` 를 통과시키고, **사용자가 하라고 했을 때만** 게시한다.
+공개 페이지: <https://claude.ai/artifact/2CqEmhtSxe12FAgJVEEMRU> (v5.5 가 올라가 있음). `out/site/` 폴더 전체가 게시본이다. 이 저장소를 고쳐도 페이지는 바뀌지 않는다. 다시 게시하기 전에 `./make.sh check site page` 를 통과시키고, **사용자가 하라고 했을 때만** 게시한다.
