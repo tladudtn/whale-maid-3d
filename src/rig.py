@@ -22,6 +22,8 @@ SKIRT_T = [.03, .36, .69, 1.04]
 HAIR_A = [0, 26, 52, 80]                                     # 뒷머리 사슬
 HAIR_YS = [298, 350, 405, 460, 514, 568]
 TAIL_F = [.05, .22, .38, .54, .69, .84, .985]
+STRAND = [(84, 294, 842.5), (77.5, 324, 836.8), (68.5, 352, 819), (63.5, 381, 803), (72.5, 406, 799.5)]      # 가슴 앞 옆머리의 관절 (굵은 가닥의 가운데 선)
+BANG_Y, LOCK_Y = (166, 214, 262), (212, 256, 302)            # 앞머리와 구레나룻 위쪽 가닥의 관절 높이 (원본 px). 이마선과 관자놀이 위는 머리에 붙어 있음
 
 
 class Bone:
@@ -75,7 +77,7 @@ def skeleton():
         add('foot' + t, 'knee' + t, (54 * s, 893, 858.5), (54 * s, 924, 824))
         add('toe' + t, 'foot' + t, (54 * s, 924, 824), (54 * s, 926, 792))
         add('ear' + t, 'head', (106 * s, 250, 874), (190 * s, 265, 873 + acc.SWEEP), 'ear')
-        P = np.array([(92, 292, 841), (75, 330, 821), (61, 364, 800), (73, 402, 799), (54, 417, 789)], float) * m
+        P = np.array(STRAND, float) * m
         for i in range(3):
             add(f'strand{i + 1}' + t, 'head' if i == 0 else f'strand{i}' + t, P[i], P[i + 1], 'hair')
         for k, a in enumerate(HAIR_A[1:]):
@@ -100,6 +102,15 @@ def skeleton():
         q = outfit.tail_mid(s, np.linspace(0, 1, 4))
         for i in range(3): add(f'bow{i + 1}{t}', f'bow{i}' + (t if i else ''), q[i], q[i + 1], 'ribbon')
         add('bowl' + t, 'bow0', outfit.BOW, (62 * s, 540, 934), 'ribbon')      # 끝: 고리의 바깥쪽 아래 모서리
+    # 앞머리 세 묶음(가운데, 좌, 우)과 구레나룻의 위쪽 큰 가닥: 마디 둘씩. 가닥마다 넣지 않고 묶음으로 움직여, 서로 파고들지 않음
+    on = lambda q: to(np.ravel(hair.front(q[:, 0], q[:, 1])[0]))
+    for t, s, xs in (('', 1, (0, 0, 0)), ('.L', 1, (47, 70, 72)), ('.R', -1, (47, 70, 72))):
+        q = [on(hair.P([(hair.CX + x * s, y)])) for x, y in zip(xs, BANG_Y)]
+        for i in range(2): add(f'bang{i + 1}{t}', 'head' if i == 0 else f'bang{i}{t}', q[i], q[i + 1], 'bang')
+    for s, t in ((1, '.L'), (-1, '.R')):
+        add('strand4' + t, 'strand3' + t, np.array(STRAND[3]) * [s, 1, 1], np.array(STRAND[4]) * [s, 1, 1], 'hair')
+        q = [on(hair.D([(a * s, y)])) for a, y in zip((73, 78, 80), LOCK_Y)]
+        for i in range(2): add(f'sidelock{i + 1}{t}', 'head' if i == 0 else f'sidelock{i}{t}', q[i], q[i + 1], 'bang')
     return B_
 
 
@@ -255,6 +266,14 @@ class Skin:
             W[:, self.id[nm]] += w * (1 - nx) * k
             w = w * nx
 
+    def fringe(self, x, y):
+        """앞머리와 구레나룻 위쪽 큰 가닥의 무게. 파츠에 상관없이 정면에서 본 자리로만 정함: 겹쳐 있는 가닥(앞머리 바깥 가닥과 구레나룻, 바탕 면과 다발)이 같은 자리에서는 똑같이 움직여, 흔들려도 서로 비집고 나오지 않음
+        이마선 위는 머리. 가운데 -> 옆 -> 구레나룻 차례로 다음 묶음에 넘어감"""
+        a = np.abs(x); c, s = 1 - S_(14, 50, a), S_(56, 74, a); W = self.new(len(x)); kb, ks = S_(150, 192, y), S_(198, 236, y)
+        self.chain(W, ['bang1', 'bang2'], y, BANG_Y, c * kb)
+        for q, sd in ((1, '.L'), (-1, '.R')): on = x * q > 0; self.chain(W, ['bang1' + sd, 'bang2' + sd], y, BANG_Y, (1 - c) * (1 - s) * kb * on); self.chain(W, ['sidelock1' + sd, 'sidelock2' + sd], y, LOCK_Y, s * ks * on)
+        W[:, self.id['head']] = 1 - W.sum(1); return W
+
     def skirt(self, W, x, y, d, on):
         """치마 겉면의 각도·높이로 여덟 사슬에 나눔. on: 치마로 볼 점"""
         i = np.where(on)[0]
@@ -373,6 +392,7 @@ class Skin:
             if nk is not None:                               # 목: 턱 밑에서 아래로 갈수록 머리 -> 목 -> 가슴. 목둘레에서는 몸통과 같은 식이라 벌어지지 않음
                 V = self.new(n); a3 = S_(366, 349, y); V[:, I['chest']] = 1 - a3; V[:, I['neck']] = a3
                 k = S_(.02, .58, nk)[:, None]; W = W * (1 - k) + V * k
+            if pid == 'face': self.nape = self.samples(m, W, ((y > 292) & (d > 838))[tri].all(1))      # 목덜미의 잔머리가 물려받음
         elif pid == 'iris':
             W[np.arange(n), self.lr('eye', x)] = 1
         elif pid == 'ears':
@@ -380,18 +400,17 @@ class Skin:
             self.mix(W, self.lr('ear', x), S_(106, 132, np.abs(x)))
         elif pid == 'headdress':
             W[:, I['head']] = 1
-        elif pid in ('bangC', 'bangL', 'bangR'):
-            W[:, I['head']] = 1
+        elif pid in ('bangC', 'bangL', 'bangR'): W = self.fringe(x, y)
         elif pid == 'ahoge':                                 # 바보털: 곡선을 따라간 위치
             W[:, I['head']] = 1
             c = np.concatenate([[self.bones[I[f'ahoge{i}']].head for i in (1, 2, 3)], [self.bones[I['ahoge3']].tail]])
             q = curve(c, 80); f = cKDTree(q).query(np.stack([x, y, d], 1))[1] / 79 * 3
             V = self.new(n); self.chain(V, ['ahoge1', 'ahoge2', 'ahoge3'], f, [0, 1, 2, 3], np.ones(n))
             k = S_(0, .30, f); W = W * (1 - k)[:, None] + V * k[:, None]
-        elif pid in ('sideL', 'sideR'):                      # 구레나룻: 뺨 옆은 머리에, 어깨로 내려오는 가닥은 사슬에
-            W[:, I['head']] = 1; st = of('hair_lock') & (y > 286)
+        elif pid in ('sideL', 'sideR'):                      # 구레나룻: 위쪽 큰 가닥은 두 마디, 어깨로 내려오는 가닥은 네 마디
+            W = self.fringe(x, y); st = of('hair_lock'); W[st] = 0; W[st, I['head']] = 1
             for s, sd in ((1, '.L'), (-1, '.R')):
-                V = self.new(n); self.chain(V, [f'strand{i}{sd}' for i in (1, 2, 3)], y, [290, 330, 364, 410], np.ones(n))
+                V = self.new(n); self.chain(V, [f'strand{i}{sd}' for i in (1, 2, 3, 4)], y, [p[1] for p in STRAND], np.ones(n))
                 k = np.where(st & (x * s > 0), S_(288, 318, y), 0)
                 W = W * (1 - k)[:, None] + V * k[:, None]
         elif pid == 'hairBack':
@@ -399,7 +418,7 @@ class Skin:
             u, w_ = x / hair.EX(y), (d - hair.EC(y)) / hair.ED(y)
             aa = np.abs(np.degrees(np.arctan2(u, w_)))
             aa = np.minimum(aa, 80)
-            k = S_(296, 336, y); k[piece(m, 'scalp')] = 0      # 두상에 붙은 머리는 머리만 따라감
+            k = S_(296, 336, y); k[piece(m, 'scalp', 'nape')] = 0      # 두상에 붙은 머리는 머리만 따라감
             V = self.new(n)
             for j, q in enumerate(HAIR_A):
                 w = np.ones(n)
@@ -413,6 +432,8 @@ class Skin:
                     for s, sd in ((1, '.L'), (-1, '.R')):
                         self.chain(V, [f'hair{j}_{r + 1}{sd}' for r in range(5)], y, HAIR_YS, w * ((x * s > 0) | ((x == 0) & (s > 0))))
             W = W * (1 - k)[:, None] + V * k[:, None]
+            i = piece(m, 'nape')
+            if len(i) and getattr(self, 'nape', None) is not None: k = S_(300, 312, y[i])[:, None]; W[i] = W[i] * (1 - k) + self.copy_from(m.v[i], None, 0, self.nape) * k      # 목에 붙은 잔머리는 밑의 살갗과 같이 움직임
         elif pid == 'dress':
             self.torso(W, y, neck=False)
             sl = of('sleeve') | (of('frill') & (y < 645) & (np.abs(x) > 100) & (y > 540))
@@ -494,9 +515,9 @@ class Skin:
         return W
 
 
-def piece(m, name):
-    """겹쳐 넣은 조각(lattice.stack) 가운데 이름이 name 인 것의 점 번호"""
-    j = [L['I'].reshape(-1) for L in getattr(m, 'lat', None) or [] if L['name'] == name]; return np.unique(np.concatenate(j)) if j else np.zeros(0, int)
+def piece(m, *names):
+    """겹쳐 넣은 조각(lattice.stack) 가운데 이름이 names 인 것의 점 번호"""
+    j = [L['I'].reshape(-1) for L in getattr(m, 'lat', None) or [] if L['name'] in names]; return np.unique(np.concatenate(j)) if j else np.zeros(0, int)
 
 
 def bow_bits(m, on):

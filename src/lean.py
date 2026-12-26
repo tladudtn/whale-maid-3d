@@ -30,20 +30,21 @@ def groups(K):
         P = mid([[at(f'hair{o}_1{t}'), *(at(f'hair{o}_{r}{t}', True) for r in range(1, 6))] for o in HAIR[c]]); y = SOLE - P[:, 1] / rig.SXY
         return [np.array([np.interp(h, y, P[:, k]) for k in range(3)]) for h in HAIR_YS]
     hair = [([f'hair{c}_1{t}', f'hair{c}_2{t}'], lock(c, t)) for c in HAIR for t in (('',) if c == '0' else LR)] + [(['ahoge1'], [at('ahoge1'), at('ahoge3', True)])]
-    side = [(None, 'head', [([f'strand1{t}', f'strand2{t}'], [at('strand1' + t), at('strand3' + t), rig.W3(np.array([54 * s, 417, 789.]))])]) for s, t in ((1, '.L'), (-1, '.R'))]
+    side = [(None, 'head', [([f'strand1{t}', f'strand2{t}'], [at('strand1' + t), at('strand3' + t), rig.W3(np.array([55 * s, 418, 790.]))])]) for s, t in ((1, '.L'), (-1, '.R'))]
     tail = [([f'tail{i + 1}' for i in range(len(TAIL))], [at(f'tail{q[0]}') for q in TAIL] + [at('tail6', True)])]
     bow = [([f'bow1{t}', f'bow2{t}'], [at('bow1' + t), at('bow2' + t), at('bow3' + t, True)]) for t in LR] if 'bow0' in K.id else []
     return [('skirtRoot', 'hips', skirt), ('hairRoot', 'head', hair), *side, (None, 'hips', tail)] + ([('bow0', None, bow)] if bow else [])      # bow0(매듭)은 원래 있는 뼈
 
 
-OLD = ('skirt', 'hair', 'ahoge', 'strand', 'tail', 'fluke', 'bow1', 'bow2', 'bow3', 'bowl', 'ear')
+OLD = ('skirt', 'hair', 'ahoge', 'strand', 'bang', 'sidelock', 'tail', 'fluke', 'bow1', 'bow2', 'bow3', 'bowl', 'ear')
 
 
 def merge(K):
     """{원래 뼈: 새 뼈}. 치마와 뒷머리는 자리를 보고 나누므로 (사슬, None)"""
     M = {f'skirt{j}_{r}{t}': (f'skirt{j}_%d{t}', None) for j in (1, 2, 3, 4) for r in (1, 2, 3) for t in LR}; M.update({f'skirt5_{r}': ('skirt5_%d', None) for r in (1, 2, 3)})
     M.update({f'hair{o}_{r}{t}': (f'hair{c}_%d{t}', None) for c, q in HAIR.items() for o in q for r in range(1, 6) for t in (('',) if c == '0' else LR)})
-    M.update({f'ahoge{i}': 'ahoge1' for i in (1, 2, 3)}); M.update({f'strand{i}{t}': f'strand{k}{t}' for i, k in ((1, 1), (2, 1), (3, 2)) for t in LR})
+    M.update({f'ahoge{i}': 'ahoge1' for i in (1, 2, 3)}); M.update({f'strand{i}{t}': f'strand{k}{t}' for i, k in ((1, 1), (2, 1), (3, 2), (4, 2)) for t in LR})
+    M.update({f'{a}{i}{t}': 'head' for i in (1, 2) for a, q in (('bang', ('', *LR)), ('sidelock', LR)) for t in q})      # 앞머리와 구레나룻 위쪽: 뼈 수가 Good 의 한계까지 차 있어 머리에 붙임
     M.update({f'tail{i}': f'tail{k + 1}' for k, q in enumerate(TAIL) for i in q}); M.update({f'fluke{i}': f'tail{len(TAIL)}' for i in (1, 2)})
     M.update({f'bow{i}{t}': f'bow{k}{t}' for i, k in ((1, 1), (2, 2), (3, 2)) for t in LR}); M.update({f'bowl{t}': 'bow0' for t in LR}); M.update({f'ear{t}': 'head' for t in LR})      # 고리는 매듭과, 귀는 머리와 한 몸
     return {a: b for a, b in M.items() if a in K.id}
@@ -53,7 +54,7 @@ def source():
     """{새 뼈: [원래 뼈들]}: 구워 둔 동작(.blend)을 옮길 때 새 뼈의 회전 = 이 뼈들의 평균"""
     M = {f'skirt{j}_{k}{t}': [f'skirt{j}_{r}{t}' for r in q] for j in (1, 2, 3, 4, 5) for t in (('',) if j == 5 else LR) for k, q in ((1, (1,)), (2, (2, 3)))}
     M |= {f'hair{c}_{k}{t}': [f'hair{o}_{r}{t}' for o in q for r in rs] for c, q in HAIR.items() for t in (('',) if c == '0' else LR) for k, rs in ((1, (1, 2)), (2, (3, 4, 5)))}
-    M |= {f'strand{k}{t}': [f'strand{r}{t}' for r in q] for t in LR for k, q in ((1, (1, 2)), (2, (3,)))} | {f'bow{k}{t}': [f'bow{r}{t}' for r in q] for t in LR for k, q in ((1, (1,)), (2, (2, 3)))}
+    M |= {f'strand{k}{t}': [f'strand{r}{t}' for r in q] for t in LR for k, q in ((1, (1, 2)), (2, (3, 4)))} | {f'bow{k}{t}': [f'bow{r}{t}' for r in q] for t in LR for k, q in ((1, (1,)), (2, (2, 3)))}
     return M | {'ahoge1': ['ahoge1', 'ahoge2', 'ahoge3']} | {f'tail{k + 1}': [f'tail{r}' for r in q] for k, q in enumerate(TAIL)}
 
 

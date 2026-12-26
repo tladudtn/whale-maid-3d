@@ -3,7 +3,7 @@ python checks/hairgap.py              세 판 (없는 파일은 건너뜀)
 python checks/hairgap.py --shift=6    앞머리를 6px 앞으로 민 것처럼 재서, 검사가 잡는지 확인 (파일은 바꾸지 않음)
 간격: 머리 중심에서 쏜 선이 두상을 나간 뒤 처음 만나는 머리카락까지 (중앙값 / 95% / 최대, px)
 이마 띄움: 옆에서 본 윤곽으로, 머리카락 맨 앞이 이마 맨 앞보다 얼마나 앞인지 (px). '그림'은 원본 측면 그림에서 같은 방법으로 읽은 값
-비침: 가려야 하는 두상(이마선 위, 뒤통수)이 여덟 방향 정사영에서 보이는 넓이 (px², 가장 큰 방향)
+비침: 가려야 하는 두상(이마선 위, 뒤통수, 목덜미)이 열두 방향 정사영에서 보이는 넓이 (px², 가장 큰 방향). 네 방향은 아래에서 올려다봄
 뚫음: 가려야 하는 두상이 머리카락 겉으로 나온 넓이 (px²)"""
 import _path
 import os
@@ -15,7 +15,7 @@ from PIL import Image
 
 import here
 from geo import CH, CHIN, CX, NECK_D
-from hair import HAIRLINE
+from hair import HAIRLINE, NAPE
 
 # 한계: v5.2 에서 잰 값보다 조금 위. 일부러 모양을 바꿨으면 그 값을 보고 다시 정할 것
 GAP_MED = {'이마': 24, '정수리': 24, '옆': 24, '뒤통수': 24}     # 간격 중앙값: 잰 값 + 3px 안팎. 전체가 들뜨면 넘음
@@ -48,8 +48,8 @@ def where(P):
 
 
 def hidden(a, y):
-    """늘 머리카락에 가려야 하는 두상: 앞·옆은 이마선보다 4px 위, 뒤는 목덜미(300) 위"""
-    return np.where(a < 100, y < HAIRLINE(a) - 4, y < 300)
+    """늘 머리카락에 가려야 하는 두상: 앞·옆은 이마선보다 4px 위, 귀 뒤와 뒤는 목덜미 머리의 끝(골)보다 3px 위"""
+    return np.where(a < 88, y < HAIRLINE(a) - 4, y < NAPE(180 - a) - 15)
 
 
 def radial(skull, hair, n=60000):
@@ -80,7 +80,7 @@ def ortho(dirn, lo, hi, step=.01):
 
 def seen(skull, hair):
     both = trimesh.util.concatenate([skull, hair]); n = len(skull.faces); lo, hi = skull.bounds; res = {}
-    for name, w in (('앞', (0, 0, 1)), ('뒤', (0, 0, -1)), ('왼', (1, 0, 0)), ('오른', (-1, 0, 0)), ('위', (0, 1, .02)), ('왼뒤', (1, .3, -1)), ('오른뒤', (-1, .3, -1)), ('위뒤', (0, 1, -1))):
+    for name, w in (('앞', (0, 0, 1)), ('뒤', (0, 0, -1)), ('왼', (1, 0, 0)), ('오른', (-1, 0, 0)), ('위', (0, 1, .02)), ('왼뒤', (1, .3, -1)), ('오른뒤', (-1, .3, -1)), ('위뒤', (0, 1, -1)), ('아래', (0, -1, -.05)), ('아래뒤', (0, -1, -1)), ('왼아래뒤', (1, -1, -.8)), ('오른아래뒤', (-1, -1, -.8))):
         org, d = ortho(w, lo, hi)
         p, i, f = both.ray.intersects_location(org, d, multiple_hits=False)
         a, y = where(p)

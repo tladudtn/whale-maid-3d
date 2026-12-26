@@ -83,10 +83,13 @@ def bone_table(K, M):
     for s, j, e in side:
         for k, nm in ((1, '後髪A'), (2, '後髪B'), (3, '後髪C')):
             chain([f'hair{k}_{i + 1}{s}' for i in range(5)], lambda i: f'{j}{nm}{i + 1}', lambda i: f'hair back{"ABC"[k - 1]}{i + 1}{e}', '髪元')
-        chain([f'strand{i + 1}{s}' for i in range(3)], lambda i: f'{j}横髪{i + 1}', lambda i: f'side hair{i + 1}{e}', '髪元')
+        chain([f'strand{i + 1}{s}' for i in range(4)], lambda i: f'{j}横髪{i + 1}', lambda i: f'side hair{i + 1}{e}', '髪元')
+        chain([f'bang{i + 1}{s}' for i in range(2)], lambda i: f'{j}前髪{i + 1}', lambda i: f'bangs{i + 1}{e}', '頭')
+        chain([f'sidelock{i + 1}{s}' for i in range(2)], lambda i: f'{j}もみあげ{i + 1}', lambda i: f'sidelock{i + 1}{e}', '頭')
         add(j + '耳', 'ear' + e, '頭', at('ear' + s), tail=at('ear' + s, True) - at('ear' + s), src='ear' + s, soft=True)
         for k in range(4):
             chain([f'skirt{k + 1}_{i + 1}{s}' for i in range(3)], lambda i: f'{j}スカート{k + 1}_{i + 1}', lambda i: f'skirt{k + 1}_{i + 1}{e}', '下半身')
+    chain([f'bang{i + 1}' for i in range(2)], lambda i: f'前髪中{i + 1}', lambda i: f'bangs center{i + 1}', '頭')
     chain([f'ahoge{i + 1}' for i in range(3)], lambda i: f'アホ毛{i + 1}', lambda i: f'ahoge{i + 1}', '頭')
     chain([f'skirt5_{i + 1}' for i in range(3)], lambda i: f'後スカート{i + 1}', lambda i: f'skirt back{i + 1}', '下半身')
     chain([f'tail{i + 1}' for i in range(6)], lambda i: f'尻尾{i + 1}', lambda i: f'tail{i + 1}', '下半身')
@@ -239,7 +242,7 @@ def physics(B_, K):
         capsule(j + 'ひざ', j + 'ひざ', pos(j + 'ひざ'), pos(j + '足首'), 28 * px_, group=LEG, short=.6)
 
     def soft(names, root, r, group, mass, damp, lim, spring, first=None, grow=1.0, fade=.8, ball=None):
-        """매달린 사슬. lim: 마디마다 (처짐, 들림, 비틀림, 옆) 허용 각도. 쉬는 자세가 곧 거의 가장 처진 자세"""
+        """매달린 사슬. lim: 마디마다 (처짐, 들림, 비틀림, 옆) 허용 각도 (목록이면 마디마다 따로). 쉬는 자세가 곧 거의 가장 처진 자세"""
         prev = root
         for i, n in enumerate(names):
             a, b = pos(n), tail(n)
@@ -247,7 +250,7 @@ def physics(B_, K):
                 rigid(n, n, 0, (ball[i] * px_, 0, 0), (a + b) / 2, euler(b - a), group, mass=mass * fade ** i, damp=damp, kind=1)
             else:
                 capsule(n, n, a, b, r * px_, group=group, mass=mass * fade ** i, damp=damp, kind=1, fit=True)
-            q = np.array(first if (i == 0 and first is not None) else lim, float) * grow ** i
+            q = np.array(lim[i] if isinstance(lim, list) else first if (i == 0 and first is not None) else lim, float) * grow ** i
             rest = [(pos(x) + tail(x)) / 2 for x in names[i:]]
             rt, sg = upright(np.average(rest, 0, fade ** np.arange(len(rest))) - a if i + 1 < len(names) else b - a)      # 남은 마디들의 무게중심 쪽 (무게를 넣어 셈: 옆으로 쏠리지 않게)
             lo, hi = lift(n, *lims(sg, *q), 1 if sg * FLIP > 0 else -1)
@@ -261,8 +264,14 @@ def physics(B_, K):
     for j in '左右':
         for nm, r, q in (('後髪A', 14, .5), ('後髪B', 13, .85), ('後髪C', 11, 1)):
             soft([f'{j}{nm}{i}' for i in range(1, 6)], '髪元', r, HAIR, .8, (.86, .985), (1.2, 9.5 * q, 1.5 * q, 3.0 * q), 45, first=(.8, 6 * q, 1.2 * q, 2.4 * q), grow=.92)
-        soft([f'{j}横髪{i}' for i in range(1, 4)], '髪元', 8, LOCK, .4, (.90, .988), (.4, 11, 2.0, 3.4), 70, first=(.3, 7, 1.2, 2.2))
+        soft([f'{j}横髪{i}' for i in range(1, 5)], '髪元', 8, LOCK, .4, (.90, .988), (.4, 8, 1.6, 2.7), 70, first=(.3, 7, 1.2, 2.2))
         soft([j + '耳'], '頭', 8, SOFT, .25, (.6, .95), (1.5, 11, 3, 6), 90)
+    # 앞머리와 구레나룻 위쪽: 이마와 뺨 쪽(안)으로는 1도쯤만, 바깥으로는 조금 넉넉히. 처지는 쪽이 안인지 바깥인지는 마디가 기운 쪽에 달림
+    for nm in ('前髪中', '左前髪', '右前髪', '左もみあげ', '右もみあげ'):
+        ns = [f'{nm}{i}' for i in (1, 2)]; c = P(0, 226, 862); lim = []
+        for i, n in enumerate(ns):
+            u = unit(tail(ns[-1]) - pos(n)); o = tail(ns[-1]) - c; o[1] = 0; inn, out = (1.0, 4.0) if i == 0 else (1.2, 6.0); lim.append(((inn, out) if u @ unit(o) > 0 else (out, inn)) + ((1.0, 2.5) if i == 0 else (1.5, 4.0)))
+        soft(ns, '頭', 9, SOFT, .12, (.88, .985), lim, 60, fade=.7)
     soft([f'アホ毛{i}' for i in (1, 2, 3)], '頭', 4, SOFT, .1, (.82, .98), (.5, 3.0, .9, 1.7), 60, fade=.5)
     soft([f'尻尾{i}' for i in range(1, 7)], '下半身', 26, TAIL, 1.5, (.97, .98), (.4, 7, 4, 12.5), 100, first=(.3, 3, 1.6, 4), fade=.45, ball=[1.10 * float(body.TAIL_R((x + y) / 2)) for x, y in zip(rig.TAIL_F[:4], rig.TAIL_F[1:5])])     # 끝으로 갈수록 가볍게 (무거우면 처짐)
     for u in '左右':
@@ -517,7 +526,7 @@ def write(C, img, credit, comment):
     G = [('Root', 'Root', 1, ['全ての親']), ('表情', 'Exp', 1, None), ('センター', 'center', 0, ['センター', 'グルーブ']), ('ＩＫ', 'IK', 0, ['左足ＩＫ', '左つま先ＩＫ', '右足ＩＫ', '右つま先ＩＫ']),
          ('体(上)', 'upper body', 0, ['上半身', '上半身2', '首', '頭', '両目', '左目', '右目']), ('腕', 'arms', 0, [j + x for j in '左右' for x in ('肩', '腕', '腕捩', 'ひじ', '手捩', '手首')]),
          ('指', 'fingers', 0, [b['name'] for b in B_ if '指' in b['name']]), ('体(下)', 'lower body', 0, ['下半身']), ('足', 'legs', 0, [j + x for j in '左右' for x in ('足', 'ひざ', '足首', 'つま先')])]
-    for nm, en, key in (('髪', 'hair', ('髪', 'アホ毛')), ('スカート', 'skirt', ('スカート', '腰リボン')), ('尻尾・耳', 'tail ears', ('尻尾', '尾びれ', '耳'))):
+    for nm, en, key in (('髪', 'hair', ('髪', 'もみあげ', 'アホ毛')), ('スカート', 'skirt', ('スカート', '腰リボン')), ('尻尾・耳', 'tail ears', ('尻尾', '尾びれ', '耳'))):
         G.append((nm, en, 0, [b['name'] for b in B_ if b['name'] in soft and any(q in b['name'] for q in key)]))
     assert sorted(x for g in G if g[3] for x in g[3]) == sorted(b['name'] for b in B_ if not b.get('hide')), '표시 틀에 빠진 뼈'
     o.pack('i', len(G))

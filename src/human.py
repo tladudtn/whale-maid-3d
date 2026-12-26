@@ -28,7 +28,7 @@ def bone_name(n):
     if n == 'root':
         return 'Root'
     s = {'.L': '_L', '.R': '_R'}.get(n[-2:], ''); b = n[:-2] if s else n
-    for a, c in (('hair', 'HairBack'), ('strand', 'HairSide'), ('ahoge', 'Ahoge'), ('skirt', 'Skirt'), ('bow0', 'WaistRibbon'), ('bowl', 'WaistRibbonLoop'), ('bow', 'WaistRibbon'), ('tail', 'Tail'), ('fluke', 'TailFin'), ('ear', 'Ear')):
+    for a, c in (('hair', 'HairBack'), ('strand', 'HairSide'), ('sidelock', 'Sidelock'), ('bang', 'Bangs'), ('ahoge', 'Ahoge'), ('skirt', 'Skirt'), ('bow0', 'WaistRibbon'), ('bowl', 'WaistRibbonLoop'), ('bow', 'WaistRibbon'), ('tail', 'Tail'), ('fluke', 'TailFin'), ('ear', 'Ear')):
         if b.startswith(a):
             return c + b[len(a):] + s
     return n

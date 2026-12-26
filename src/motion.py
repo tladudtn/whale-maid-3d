@@ -289,7 +289,7 @@ def tracks(M):
 
 # ---------------------------------------------------------------- VMD
 MORPH_JP = {'blink': 'まばたき', 'happy': '笑い', 'mouth_laugh': 'ワ', 'mouth_o': 'お', 'smile_wide': 'にっこり', 'brow_angry': '怒り', 'eye_angry': 'キリッ', 'eye_fun': '微笑み', 'brow_up': '上'}
-SKIP = ('skirt', 'hair', 'tail', 'bow', 'strand', 'ahoge', 'fluke', 'ear', 'eye')
+SKIP = ('skirt', 'hair', 'tail', 'bow', 'strand', 'sidelock', 'bang', 'ahoge', 'fluke', 'ear', 'eye')
 
 
 def thin(v, tol, dist):

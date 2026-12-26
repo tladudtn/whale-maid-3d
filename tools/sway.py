@@ -5,11 +5,11 @@ import pickle, sys
 import numpy as np
 import rig
 from riglab import RigLab
-GROUP = (('뒷머리 가운데', ('hair0', 'hair1')), ('뒷머리 바깥', ('hair2', 'hair3')), ('옆머리', ('strand',)), ('바보털', ('ahoge',)))
-K = rig.Skin(); TIP = [b.name for b in K.bones if b.kind == 'hair' and not any(c.parent == b.name for c in K.bones)]
+GROUP = (('뒷머리 가운데', ('hair0', 'hair1')), ('뒷머리 바깥', ('hair2', 'hair3')), ('옆머리', ('strand',)), ('바보털', ('ahoge',)), ('앞머리', ('bang', 'sidelock')))
+K = rig.Skin(); TIP = [b.name for b in K.bones if b.kind in ('hair', 'bang') and not any(c.parent == b.name for c in K.bones)]
 
 
-JS = """([id, n, warm]) => { const r = window.model.rig, H = r.id[{ world: 'chest' }[window.frame_] || window.frame_ || 'head'], q = r.W[0].clone(), v = r.X[0].clone(), S = r.soft.filter((s) => r.kind[s.i] === 'hair' && !r.kind.some((k, j) => k === 'hair' && r.parent[j] === s.i)).map((s) => s.i), out = [];
+JS = """([id, n, warm]) => { const r = window.model.rig, H = r.id[{ world: 'chest' }[window.frame_] || window.frame_ || 'head'], q = r.W[0].clone(), v = r.X[0].clone(), on = (k) => k === 'hair' || k === 'bang', S = r.soft.filter((s) => on(r.kind[s.i]) && !r.kind.some((k, j) => on(k) && r.parent[j] === s.i)).map((s) => s.i), out = [];
   r.clip = null; r.play(id, 0); r.settle(); r.pose(0); r.solve(0, true); for (let i = 0; i < warm * 2; i++) r.update(1 / 60);
   const rest = S.map((i) => r.h[i].clone().add(r.v[i]).sub(r.h[H]).toArray());
   for (let i = 0; i < n * 2; i++) { r.update(1 / 60); if (window.frame_ === 'world') q.identity(); else q.copy(r.W[H]).invert(); out.push(S.map((k) => v.copy(r.springs.get(k).cur).sub(r.X[H]).applyQuaternion(q).toArray())); }
@@ -25,7 +25,7 @@ def sway(L, clips=('idle', 'walk', 'run', 'turn', 'wave', 'dance', 'curtsy', 'fl
             i = [k for k, nm in enumerate(names) if nm.startswith(pre)]; w, s = [], []
             for k in i:
                 p = X[:, k] - X[:, k].mean(0); a = np.linalg.svd(p, full_matrices=False)[2][0]; q = p @ a; w.append(np.percentile(q, 99) - np.percentile(q, 1)); s.append(np.abs(np.diff(X[:, k], axis=0)).sum(1).mean() * 60)
-            out.setdefault(c, {})[g] = (max(w), max(s))
+            out.setdefault(c, {})[g] = (max(w, default=0), max(s, default=0))      # 그 묶음의 뼈가 없는 판도 있음
     return out
 
 
@@ -38,7 +38,7 @@ def stat(P, dt):
         for k, n in enumerate(TIP):
             if not n.startswith(pre): continue
             p = P[:, k] - P[:, k].mean(0); a = np.linalg.svd(p, full_matrices=False)[2][0]; q = p @ a; w.append(np.percentile(q, 99) - np.percentile(q, 1)); s.append(np.abs(np.diff(P[:, k], axis=0)).sum(1).mean() / dt)
-        out[g] = (max(w), max(s))
+        out[g] = (max(w, default=0), max(s, default=0))
     return out
 
 
