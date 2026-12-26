@@ -43,8 +43,8 @@ if lv == 'vrc':
     bake.bake_split(P, only={'face'})
     for m, v, k in keep: m.v, m.nrm = v, k; del m.rest
 print(slim.all(P, lv, mats.table(), say=True))
+print('프릴 뿌리를 넣은 점', tuck(next(p for p in P if p['id'] == 'dress')['meshes'][0]))      # 두 판 모두. MMD 는 v5.5 에서 허용 오차를 조금 늘리자 튀어나왔는데, 검사가 VRChat 판만 봐서 놓쳤음
 if lv == 'vrc':
-    print('프릴 뿌리를 넣은 점', tuck(next(p for p in P if p['id'] == 'dress')['meshes'][0]))
     lean.weights(P, K)                                       # 흔들림 뼈를 줄인 뼈대의 무게로 (뼈 번호는 그대로라 검사도 그대로 통함)
 pickle.dump(P, open(sys.argv[1], 'wb'))
 print('가벼운 판', lv, sum(len(m.tri()) for p in P for m in p['meshes']), '삼각형', sum(len(m.v) for p in P for m in p['meshes']), '점')

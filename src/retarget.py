@@ -126,8 +126,9 @@ class Retarget:
                 if spread:                                   # 내린 팔일수록 더 벌림
                     u = unit(G['arm' + s] @ (self.P('elbow' + s) - self.P('arm' + s))); w = float(smooth(.15, .85, -(G['chest'].T @ u)[1])); r = G['chest'] @ rig.rot([0, 0, 1], spread * w * sg) @ G['chest'].T
                     for b in ('arm', 'elbow', 'hand'): G[b + s] = r @ G[b + s]
-                for b, a in FING.items():
-                    rel = (D_('hand' + sw(e)).T @ D_(a + sw(e))); G[b + s] = G['hand' + s] @ self.WT['hand' + s].T @ damp(rel, finger * (.6 if b.startswith('thumb') else 1)) @ self.WT[b + s]
+                for b, a in FING.items():                    # 마디마다 바로 앞 마디에 대해 줄임. 손에 대해 한꺼번에 줄이면, 주먹처럼 합쳐서 180도 넘게 굽은 손끝이 거꾸로 꺾임
+                    q, r = ('hand', 'hand') if b[-1] == '1' else (f'{b[:-1]}{int(b[-1]) - 1}', FING[f'{b[:-1]}{int(b[-1]) - 1}'])
+                    G[b + s] = G[q + s] @ self.WT[q + s].T @ damp(D_(r + sw(e)).T @ D_(a + sw(e)), finger * (.6 if b.startswith('thumb') else 1)) @ self.WT[b + s]
                 G['toe' + s] = D_('ball' + sw(e))
             sh = X @ (P[g['pelvis']] - P0[g['pelvis']] + off) * k * np.array(hips); A, F, N = {}, {}, {}
             for s, e, sg in SIDES:
