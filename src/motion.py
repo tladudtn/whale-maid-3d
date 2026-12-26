@@ -209,6 +209,14 @@ def wide(T, ps, s, up, out, wag=.9, open_=.75):
     return res
 
 
+def clear_arm(T, ps, s, deg, at, half):
+    """팔(s)을 at 번째 장면을 가운데로 앞뒤 half 장면에 걸쳐 옆으로 deg 도까지 더 벌림 (다리에 들린 치마 자락에 손이 닿는 순간에)"""
+    g = 1 if s == '.L' else -1; res = []
+    for i, p in enumerate(ps):
+        k = float(np.cos(np.clip((i - at) / half, -1, 1) * np.pi / 2) ** 2); G, _ = T.fk(p); c = G['chest']; R = dict(p.R); R['arm' + s] = G['shoulder' + s].T @ c @ rz(deg * k * g) @ c.T @ G['arm' + s]; res.append(Pose(R, p.shift, p.A, p.F, p.N, p.m))
+    return res
+
+
 def M_foot(T, s):
     return T.P('foot' + s)
 
@@ -253,7 +261,7 @@ def make(M):
     A, B, D_ = (T.calm(q, .8) for q in (A, B, D_)); seq = close(join([A * 4, B * 2, A * 2, D_ * 3], 8), 8); n = len(seq) / FPS
     put('dance', '춤', face(seq, lambda t: {'mouth_laugh': (.5 + .3 * cos(TAU * t / 1.13)) * (1 - .6 * pulse(t, 4.6, 9.2, .4)), 'brow_up': .25, 'happy': pulse(t, 5.6, 8.6, .25) + pulse(t, 12.4, 15.2, .25)}))
     put('curtsy', '치맛자락 인사', [curtsy(M, i / FPS) for i in range(int(5.6 * FPS))])
-    f = T.take('backflip', 72, stride=(.7, 1, .9), hips=(1, 1, .9), spread=9, torso=.9, air=.60, loop=False); f = T.calm(upright(T, neutral(T, f), 12, 50), 1.7, loop=False); s0 = stand[0]
+    f = T.take('backflip', 72, stride=(.7, 1, .9), hips=(1, 1, .9), spread=9, torso=.9, air=.60, loop=False); f = T.calm(upright(T, neutral(T, f), 12, 50), 1.7, loop=False); f = clear_arm(T, f, '.R', 24, 32, 12); s0 = stand[0]      # 내려디딜 때 오른손이 허벅지에 들린 앞치마에 닿음
     seq = close(join([hold(s0, 14), f, hold(s0, 22)], 9), 6); a = 14 / FPS
     put('flip', '백덤블링', face(seq, lambda t: {'brow_angry': .7 * pulse(t, a, a + .75, .2), 'eye_angry': .6 * pulse(t, a, a + .75, .2), 'mouth_o': .7 * pulse(t, a + .55, a + 1.25, .15), 'happy': pulse(t, a + 1.75, a + 2.9, .2), 'mouth_laugh': .9 * pulse(t, a + 1.7, a + 2.9, .25), 'brow_up': .3 * pulse(t, a + 1.7, a + 2.9, .25)}))
     return C
@@ -304,7 +312,7 @@ def thin(v, tol, dist):
 
 
 def apart(v, tol, dist):
-    """thin 과 같지만 열쇠 사이를 늘 2프레임 넘게 둠. MMD 는 바로 다음 프레임에 열쇠가 있으면 사이를 잇지 않고 한 번에 건너뛰므로,
+    """thin 과 같지만 열쇠 사이를 늘 2프레임 이상 둠. MMD 는 바로 다음 프레임에 열쇠가 있으면 사이를 잇지 않고 한 번에 건너뛰므로,
     빠르게 도는 몸통이 계단처럼 끊기고 거기에 매달린 치마·꼬리·머리카락이 튐"""
     n = len(v); i = list(range(0, n, 2)); i = i if i[-1] == n - 1 else i[:-1] + [n - 1]; return [i[k] for k in thin(np.asarray(v)[i], tol, dist)]
 

@@ -35,7 +35,7 @@ def moves(K, vrm='build/whale_maid.vrm', clips=CLIPS, every=3):
 class VRM(mmdview.MMD):
     def __init__(self, vrm='build/whale_maid.vrm'):
         from playwright.sync_api import sync_playwright
-        self.s = mmdview.serve('build/vrmjs', **{'whale_maid.vrm': vrm})
+        here.preview(); self.s = mmdview.serve('build/vrmjs', **{'whale_maid.vrm': vrm})
         self.p = sync_playwright().start()
         self.b = here.launch(self.p)
         self.pg = self.b.new_page(); self.logs = []

@@ -19,7 +19,7 @@ def serve(root, **mount):
 
 class MMD:
     def __init__(self, vmd=None, physics=True, patch=None, pmx='build/pmx'):
-        self.s = serve('build/mmdjs', pmx=pmx)
+        here.preview(); self.s = serve('build/mmdjs', pmx=pmx)
         self.p = sync_playwright().start()
         self.b = here.launch(self.p)
         self.pg = self.b.new_page(); self.logs = []

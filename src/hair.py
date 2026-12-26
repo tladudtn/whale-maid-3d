@@ -267,7 +267,7 @@ NAPE = prof([(0, 330), (23, 329), (45, 326), (68, 319), (91, 311), (102, 307)]) 
 
 def nape():
     """목덜미 속머리(襟足): 뒤통수에서 목덜미까지 두상에 바짝 붙은 한 겹. 아래나 뒤에서 올려다볼 때 뒷머리 속으로 맨살이 보이지 않게 함. 끝은 목에 붙은 뾰족한 잔머리
-    두상에 붙어 있으므로 뼈는 머리만 따라감. 두상 아랫면과 목이 만나는 곡선(face.neck_rings)을 그대로 따라가므로, 목을 고쳐도 살 속에 묻히지 않음"""
+    두상에 붙은 곳의 뼈는 머리만, 목에 붙은 끝은 밑의 살갗을 따라감(rig.py). 두상 아랫면과 목이 만나는 곡선(face.neck_rings)을 그대로 따라가므로, 목을 고쳐도 살 속에 묻히지 않음"""
     nt, k, lim, ax = 9, 4, 102.0, 849.8; e = np.linspace(-lim, lim, nt + 1); phi = np.concatenate([np.linspace(e[i], e[i + 1], k + 1) for i in range(nt)]); u = np.tile(np.linspace(0, 1, k + 1), nt); a = np.radians(phi); saw = 1 - np.abs(2 * u - 1)
     rings = np.stack(face.neck_rings(np.pi - a, True)[0]); rr, ry = np.hypot(rings[..., 0], rings[..., 2] - ax), rings[..., 1]      # 목으로 이어지는 곡선 [고리, 방향]
     Y = 252 + (ry[0] - 252) * np.linspace(0, 1, 120)[:, None]; A = np.broadcast_to(a, Y.shape); lo, hi = np.zeros(Y.shape), np.full(Y.shape, 160.0)

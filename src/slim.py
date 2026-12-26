@@ -250,7 +250,7 @@ def poke(A, B, V0=None, V1=None, up=.03):
     loc, ri, ti = RB.intersects_location(o[c], d[c], multiple_hits=True); s = np.linalg.norm(loc - o[c][ri], axis=1); own = (OB[ti] == OA[i[c]][ri]) & ((NB[ti] * d[c][ri]).sum(1) < 0) & (s < up * 2)
     first = np.full(len(c), 9.0); np.minimum.at(first, ri[own], s[own]); h = np.full(len(c), 9.0); np.minimum.at(h, ri, s); w = (first < 8) & (first - h > 1.5e-4)
     loc, ri, ti = RA.intersects_location(p[i[c]] + d[c] * 1e-4, d[c], multiple_hits=True); s = np.linalg.norm(loc - p[i[c]][ri], axis=1); same = OA[ti] == OB[f[c]][ri]; g = np.full(len(c), 9.0); np.minimum.at(g, ri[same], s[same]); w &= (g > .003) & (g < .06)      # 원래 바로 밑에 있던 면이 올라온 것만 (맞닿아 만나는 금과, 옆 가장자리가 조금 옮겨 앉은 것은 뺌)
-    (ha, sa), (hb, sb) = limbs(A), limbs(B); x, y = FA[i[c], 0], FB[f[c], 0]; w &= ~((ha[x] & ~(hb | sb)[y]) | (hb[y] & ~(ha | sa)[x]))      # 손과 소매 아닌 것의 짝은 세지 않음 (nudge 와 같음)
+    (ha, sa), (hb, sb) = limbs(A), limbs(B); x, y = FA[i[c], 0], FB[f[c], 0]; w &= ~((ha[x] & ~sb[y]) | (hb[y] & ~sa[x]))      # 손은 소매하고만 짝지음 (nudge 와 같음)
     q = c[w]; mine, his = np.abs(up - first[w]), np.abs(up - h[w] + g[w]); k = .8 * g[w] / np.maximum(mine + his, 1e-9); return OA[i[q]], p[i[q]], OB[f[q]], p[i[q]] + d[q] * g[w][:, None], np.c_[mine * k, his * k]
 
 
@@ -264,7 +264,7 @@ def nudge(A, B, ids, poses, cap, rounds=14, margin=.0012, say=False):
     mates_ = np.full(len(b0), -1); [mates_.__setitem__(slice(at[k], at[k + 1]), np.where(m.pal >= 0, m.pal + at[k], -1)) for k, m in enumerate(B) if getattr(m, 'pal', None) is not None]
     thick = np.zeros(len(b0)); k = np.nonzero(mates_ >= 0)[0]; g = b0[k] - b0[mates_[k]]; l = np.linalg.norm(g, axis=1); k, g, l = k[l > 1e-4], g[l > 1e-4], l[l > 1e-4]; ok = (g * N[k]).sum(1) > .2 * l; k, g, l = k[ok], g[ok], l[ok]
     N = N.copy(); N[k] = g / l[:, None]; thick[k] = l        # 얇은 천은 두께 방향으로만 밈 (가장자리 점의 법선은 옆을 향해, 그대로 밀면 윤곽이 들쭉날쭉해짐). thick: 처음 두께
-    tris = [None] + [q for q in poses]; b = b0.copy(); hist = []; hand, sleeve = limbs(B); alone = lambda i, j: (hand[FB[i, 0]] & ~(hand | sleeve)[FB[j, 0]]) | (hand[FB[j, 0]] & ~(hand | sleeve)[FB[i, 0]])      # 손과 소매 아닌 것의 짝
+    tris = [None] + [q for q in poses]; b = b0.copy(); hist = []; hand, sleeve = limbs(B); alone = lambda i, j: (hand[FB[i, 0]] & ~sleeve[FB[j, 0]]) | (hand[FB[j, 0]] & ~sleeve[FB[i, 0]])      # 손과 소매 아닌 것의 짝. 손가락끼리도 뺌: 시험 자세에서 손가락이 서로 파고들 때 손가락 사이의 점이 밀림
     ray = lambda v, f: RayMeshIntersector(trimesh.Trimesh(v, f, process=False)); tops = {}; K = len(A)
     for it in range(rounds):
         D = np.zeros(len(b)); n = 0

@@ -8,3 +8,4 @@ if __name__ == '__main__':
         P = pickle.load(open(f, 'rb')); M = [(p['id'], m) for p in P for m in p['meshes']]
         bad = [(i, m.name, e) for i, m in M for e in [audit.edges(audit.weld(m))] if e != (0, 0)]
         print(f, '메시', len(M), '삼각형', sum(len(m.tri()) for _, m in M), '점', sum(len(m.v) for _, m in M), '열린 메시', bad)
+        print('   파츠별 삼각형:', ', '.join(f'{i} {k:,}' for k, i in sorted(((sum(len(m.tri()) for m in p['meshes']), p['id']) for p in P), reverse=True)))

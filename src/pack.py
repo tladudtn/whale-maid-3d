@@ -4,6 +4,7 @@ import credit, human, lean, pmx, rig, track, unitypkg
 sys.path.append('checks')
 import vrcrank
 I_ = pickle.load(open('build/pmx_info.pkl', 'rb')); tris = lambda f: sum(len(c.tri) for c in pickle.load(open(f, 'rb'))[0]); TM, TV = tris('build/light_atlas.pkl'), tris('build/lite_atlas.pkl')
+TR = round(sum(len(m.tri()) for p in pickle.load(open('build/parts_raw.pkl', 'rb')) for m in p['meshes']) / 1e4)      # 정밀 모델의 삼각형 (만 개)
 NAMES = human.names('build/lite_atlas.pkl')
 NSHAPE, NKEY = len(NAMES), len([k for k in track.KEYS if k in NAMES]); GEST = ', '.join(f'{unitypkg.GESTURE[g]} = {nm}' for g, nm in sorted((f[3], unitypkg.LABEL[f[2]]) for f in unitypkg.FACES if f[3]))
 OUT = 'out/release'; shutil.rmtree(OUT, ignore_errors=True); os.makedirs(OUT)
@@ -16,7 +17,7 @@ LIC = f"""출처와 이용 조건
 - CC BY-NC-SA 4.0 (출처 표기, 비상업, 같은 조건으로 공유): {credit.URL}
 - 고쳐 쓰거나 다른 사람에게 줄 때 이 출처를 함께 남겨 주세요.
 """
-MMD = f"""고래 메이드 (Whale Maid) v4 - MMD용
+MMD = f"""고래 메이드 (Whale Maid) v4 - MMD용 (모델 판 {credit.VER})
 
 [바로 움직여 보기: MMD (Windows)]
 1. MMD 창에 whale_maid.pmx 를 끌어다 놓습니다.
@@ -37,7 +38,8 @@ MMD = f"""고래 메이드 (Whale Maid) v4 - MMD용
 - 뼈 {len(I_['bones'])}개: 표준 이름(センター, 上半身, 左腕, 左足ＩＫ 등)이라 다른 VMD 춤도 불러올 수 있습니다. 팔은 A 자세입니다.
 - 흔들림: 강체 {len(I_['rigid'])}개, 조인트 {len(I_['joints'])}개 (앞머리, 구레나룻, 옆머리, 뒷머리, 바보털, 귀, 치마, 꼬리, 허리 리본)
 - 허리 리본은 매듭, 고리, 꼬리가 저마다 뼈를 가진 단단한 조각입니다. 치마가 펄럭여도 늘어나지 않고, 제 무게로 조금 흔들리면서 치마에 밀려납니다. 치마 앞의 작은 리본은 바로 밑의 치마를 따라 움직입니다.
-- 꼬리는 몸 가운데에서 치마 속을 지나 밑단 아래로 나옵니다. 정해진 움직임 없이 관성으로만 흔들리고, 꼬리가 밀면 치마가 밀려납니다.
+- 꼬리는 몸 가운데에서 치마 속을 지나 밑단 아래로 나옵니다. 관성으로 흔들리고, 꼬리가 밀면 치마가 밀려납니다.
+  달리기처럼 다리를 뒤로 높이 차는 동작에서만, 꼬리 뿌리(뼈 尻尾元)가 그 다리를 피해 옆으로 비켜나도록 동작 파일에 적어 두었습니다.
 - 앞머리와 구레나룻 위쪽은 뼈가 2개씩, 가슴 앞 옆머리는 4개씩, 뒷머리는 사슬마다 5개씩입니다. 앞머리는 이마 쪽으로 들어가지 않게 막아 두고 살랑이는 만큼만 흔들립니다.
 - 뒷머리는 정수리에서 끝까지 이어진 가닥 23개(겉 12개, 안쪽 11개)이고, 허리 리본 바깥으로 내려옵니다. 그 속은 짧은 가닥 7개와 목덜미 속머리로 채워서 아래에서 봐도 비지 않습니다. 옆머리는 가슴 앞 옷 위에 얹힙니다.
 - 목은 머리와 한 덩어리입니다. 턱 밑과 목덜미에서 이어져 내려와 옷깃 안에서 닫힙니다. (재질 이름 顔_首)
@@ -55,7 +57,7 @@ MMD = f"""고래 메이드 (Whale Maid) v4 - MMD용
 - 손가락은 좌우 30마디(손가락마다 뼈 3개)이고, 마디마다 굽는 자리에 면 띠가 있어 주먹과 펴기가 깨끗하게 됩니다.
 - 신발과 양말을 끄면 발가락, 발톱, 발볼, 아치, 뒤꿈치가 있는 맨발이 나옵니다.
 - 삼각형 {TM:,}개, 재질 {len(I_['slots'])}개
-- 무늬, 색, 접힌 곳의 그늘은 정밀 모델(삼각형 약 40만 개)에서 그림으로 옮겨 구웠습니다. 면이 적어도 무늬가 흐트러지지 않습니다.
+- 무늬, 색, 접힌 곳의 그늘은 정밀 모델(삼각형 약 {TR}만 개)에서 그림으로 옮겨 구웠습니다. 면이 적어도 무늬가 흐트러지지 않습니다.
 
 [알아 두기]
 - 3.6등신이라 어른 체형에 맞춘 춤에서는 손이 몸에 겹칠 수 있습니다.
@@ -68,7 +70,7 @@ _m = rig.SXY * human.KV; _at = lambda p: f'좌우 {abs(p[0]) * _m * 100:.0f}, �
 _bone = lambda n: human.bone_name(n); _ball = lean.balls()
 PB = '\n'.join(f'  {_bone(r):13s} Pull {st / 4:.3g}, Spring {dr:g}, Radius {rad * _m * 100:.1f} cm, 충돌체: ' + (', '.join(dict.fromkeys(_bone(_ball[c][0]) for c in cs)) or '없음') for _, r, st, _, dr, rad, cs in lean.SPRINGS)
 CO = '\n'.join(f'  {_bone(b):14s} 반지름 {r * _m * 100:.0f} cm ({_at(p)})' for b, p, r in _ball.values())
-VRC = f"""고래 메이드 (Whale Maid) v4 - VRChat / Unity용 (모델 판 5.5)
+VRC = f"""고래 메이드 (Whale Maid) v4 - VRChat / Unity용 (모델 판 {credit.VER})
 
 [준비: Arch Linux, 처음 한 번]
 1. yay -S unityhub alcom        (paru 도 같습니다)
@@ -83,7 +85,7 @@ VRC = f"""고래 메이드 (Whale Maid) v4 - VRChat / Unity용 (모델 판 5.5)
    https://esperecyan.github.io/VRMConverterForVRChat/registry.json
 3. 프로젝트를 Unity 로 열고 whale_maid.vrm 을 Assets 창에 끌어다 놓습니다. 같은 이름의 프리팹이 생깁니다.
 4. 그 프리팹을 고른 뒤 위쪽 메뉴에서 VRM0 > Duplicate and Convert for VRChat 을 누릅니다. (버전에 따라 Dupuricate 로 적혀 있음)
-   시점, 입 모양, 눈 깜빡임, 흔들리는 뼈(PhysBone 6개), 손동작 표정 4개가 함께 설정됩니다.
+   시점, 입 모양, 눈 깜빡임, 흔들리는 뼈(PhysBone {RANK['PhysBone 컴포넌트']}개), 손동작 표정 4개가 함께 설정됩니다.
 5. VRChat SDK > Show Control Panel 에서 로그인하고 비공개(Private)로 올린 뒤 VRChat 에서 입습니다.
    - 업로드에는 New User 이상의 신뢰 등급이 필요합니다.
    - Linux 에서는 Build & Test 가 되지 않으므로 비공개 업로드로 확인합니다.
@@ -145,9 +147,9 @@ VRChat SDK 3.10.6 이상이 필요합니다. 셰이프 키 이름을 VRChat 의 
 
 [변환 도구 없이 손으로 할 때]
 whale_maid.fbx 와 textures 폴더를 Assets 에 넣고 Rig 를 Humanoid 로 바꿉니다. 재질마다 textures 의 같은 이름 그림(밝은 색)과 이름_shade 그림(그늘색)을 연결합니다.
-PhysBone 은 아래 뼈 6개를 Root Transform 으로 하나씩만 만들고 Multi Child Type 은 Ignore 로 둡니다. 사슬 끝의 _end 뼈까지 함께 들어갑니다.
+PhysBone 은 아래 뼈 {len(lean.SPRINGS)}개를 Root Transform 으로 하나씩만 만들고 Multi Child Type 은 Ignore 로 둡니다. 사슬 끝의 _end 뼈까지 함께 들어갑니다.
 {PB}
-충돌체는 공 모양 8개이고 Bones As Spheres 를 켭니다. 자리는 기본 자세에서 발밑부터 잰 cm 입니다.
+충돌체는 공 모양 {len(_ball)}개이고 Bones As Spheres 를 켭니다. 자리는 기본 자세에서 발밑부터 잰 cm 입니다.
 {CO}
 치마 앞의 작은 리본, 귀, 앞머리와 구레나룻 위쪽은 따로 흔들리지 않습니다. (치마, 머리와 한 몸. 움직이는 뼈가 Good 한계인 64개까지 차 있음)
 
@@ -159,8 +161,8 @@ PhysBone 은 아래 뼈 6개를 Root Transform 으로 하나씩만 만들고 Mul
 - whale_maid.fbx, textures: Unity, Blender 용
 - whale_maid_motions.fbx: 뼈대와 동작 8개
 - whale_maid.blend: 고쳐 쓰기용 (그림 포함). Action Editor 에서 동작 8개를 골라 볼 수 있고, 꼬리와 머리카락의 흔들림도 들어 있습니다. Blender 5.2 로 저장했습니다.
-- 삼각형 {TV:,}개 (PC 기준 7만 이하, 액세서리를 더 달 여유 약 {(70000 - TV) // 10000}만 {(70000 - TV) // 1000 % 10}천 개), 재질 5개, 키 1.2 m
-- 무늬, 색, 접힌 곳의 그늘은 정밀 모델(삼각형 약 40만 개)에서 그림으로 옮겨 구웠습니다. 면이 적어도 무늬가 흐트러지지 않습니다.
+- 삼각형 {TV:,}개 (PC 기준 7만 이하, 액세서리를 더 달 여유 약 {(70000 - TV) // 10000}만 {(70000 - TV) // 1000 % 10}천 개), 재질 {RANK['재질 칸']}개, 키 1.2 m
+- 무늬, 색, 접힌 곳의 그늘은 정밀 모델(삼각형 약 {TR}만 개)에서 그림으로 옮겨 구웠습니다. 면이 적어도 무늬가 흐트러지지 않습니다.
 - 메시 {len(human.MESHES)}개: Face, Body, Hair(뒷머리), Bangs_C / Bangs_L / Bangs_R(앞머리 세 조각), Sidelock_L / Sidelock_R(구레나룻), Ahoge(바보털), Dress, Apron, Shoes, Headband
   VRM 변환 도구는 이 메시들을 한 덩어리(Body)로 합칩니다. 따로 켜고 끌 부위가 있으면 변환 창의 Not Combine Renderer Object Names 에 그 이름을 적으세요. (예: Apron, Shoes, Ahoge)
 - 맨발: Shoes 를 끄면 발가락, 발톱, 발볼, 아치, 뒤꿈치가 있는 발이 나옵니다. 굽 높이만큼(약 2 cm) 떠 보입니다.

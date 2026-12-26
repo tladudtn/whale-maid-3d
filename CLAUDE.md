@@ -1,6 +1,6 @@
 # 고래 메이드 3D 모델
 
-삼면도 한 장(`data/sheet.jpg`)을 보고 **코드로** 만든 3D 모델. 파이썬이 모양·색·뼈대·동작을 만들고 웹 뷰어(html+js), MMD(PMX), VRChat(VRM·FBX·unitypackage) 세 판으로 내보낸다. 지금 판은 **v5.5** (손발톱을 네모 격자로, 옆머리를 다시 짜고 뒷머리 속을 채움, 앞머리에 뼈). 손으로 고친 모델 파일은 없고, 고치려면 코드를 고친다.
+삼면도 한 장(`data/sheet.jpg`)을 보고 **코드로** 만든 3D 모델. 파이썬이 모양·색·뼈대·동작을 만들고 웹 뷰어(html+js), MMD(PMX), VRChat(VRM·FBX·unitypackage) 세 판으로 내보낸다. 지금 판은 **v5.6** (백덤블링과 달리기에서 다리·치마·꼬리·허리 리본이 서로 뚫던 것, 새끼손가락과 주먹의 손끝을 고침). 손으로 고친 모델 파일은 없고, 고치려면 코드를 고친다.
 
 - 사용자에게는 한국어로 답한다. 코드 주석도 한국어.
 - 결과는 전/후 사진으로 보여 준다. 사용자는 원본 그림과 비교해서 판단한다. **원본과의 비교는 물어보지 말고 직접** 한다(`checks/views.py` 를 돌리고 `build/cmp_all.png`, `cmp_d.png` 를 열어 봄).
@@ -24,10 +24,10 @@
 |---|---|---|
 | `./setup.sh` | 처음 한 번. 빠진 프로그램 확인, venv, npm | 1분 안팎(내려받는 시간 제외) |
 | `./make.sh` | 전체 다시 만들기 | 약 20분 |
-| `./make.sh again` | 모양은 그대로, 면 줄이기부터 | 약 18분 |
+| `./make.sh again` | 모양은 그대로, 면 줄이기와 동작부터 | @T_AGAIN@ |
 | `./make.sh page` | `web/` 만 고쳤을 때 | 몇 초 |
 | `./make.sh light` / `mmd` / `vrc` | 가벼운 판만 | 약 14분 (한쪽이면 절반) |
-| `./make.sh check [이름]` | 검사 28가지. 기준과 달라진 줄만 나옴 | 약 9분 |
+| `./make.sh check [이름]` | 검사 34가지. 기준과 달라진 줄만 나옴 | @T_CHECK@ |
 | `./make.sh keep 이름` | 지금 결과를 `build/keep/이름` 에 남김 (전/후 비교용, 약 300MB) | 1초 |
 | `./make.sh view` | 브라우저로 뷰어 열기 | |
 
@@ -41,7 +41,7 @@ $P tools/look.py build/a.png 앞 뒤 얼굴                    # 정해 둔 방�
 $P tools/look.py build/a.png 앞 --kind=mmd                 # mmd, vrm 판
 $P tools/wires.py build/w.png hairBack bangC+bangL+bangR   # 뷰어의 와이어프레임 그대로
 $P tools/motions.py build/m.png                            # 동작마다 몇 순간씩
-$P tools/compare.py v5.1 build/c.png web                   # keep 으로 남긴 판과 전/후, 다른 화소
+$P tools/compare.py 이전 build/c.png web                   # keep 으로 남긴 판과 전/후, 다른 화소 ('이전' = keep 에 준 이름)
 $P tools/regular.py build/parts.pkl                        # 파츠별 사각형 칸 비율, 불규칙한 점 비율
 $P tools/slimcheck.py                                      # 정밀 모델과의 거리, 비집고 나온 자리
 $P tools/prev.py hairBack --slim                           # 한 파츠만 다시 만들어 보기 (1분 안팎)
@@ -49,8 +49,10 @@ $P tools/grid.py build/prev_slim.pkl hairBack build/g.png  # 칸만 빠르게 �
 $P tools/measure.py                                        # 눈동자, 입, 턱 자리를 원본과 px 로 비교
 $P tools/faces.py build/f.png 4                            # 표정 모음 (VRChat 판은 vrcsheet.py)
 $P tools/hands.py build/h.png                              # 손 모양 7가지 (VRChat 판은 vrmhands.py)
-$P tools/sway.py web v5.1                                  # 머리카락 끝이 흔들리는 폭 (mmd, vrm 도 됨)
-$P tools/bowrun.py build/r.png v5.1 --wire                 # 허리 리본: 달리는 중과 멈춘 뒤
+$P tools/sway.py web 이전                                  # 머리카락 끝이 흔들리는 폭 (mmd, vrm 도 됨)
+$P tools/bowrun.py build/r.png 이전 --wire                 # 허리 리본: 달리는 중과 멈춘 뒤
+$P tools/flip.py build/f.png web 이전                      # 백덤블링의 치마·꼬리·리본 (몸은 캡슐로 대신 그림. mmd 도 됨)
+$P checks/skirt.py web flip,run -v                        # 빠른 동작을 1/30초마다: 문제가 있는 장면과 숫자 (mmd, vrm)
 ```
 
 만든 사진은 직접 열어 본 뒤 `xdg-open 파일` 로 사용자에게 띄워 준다. 사용법은 파일마다 맨 위에 적혀 있다.
@@ -108,13 +110,14 @@ $P tools/bowrun.py build/r.png v5.1 --wire                 # 허리 리본: 달�
 
 움직임
 - **VRChat 판은 PC 성능 등급 Good 을 지킨다** (v5.3). PhysBone 6/8, 움직이는 뼈 64/64, 충돌체 8/8, 충돌 검사 109/128 로 뼈와 충돌체는 한계까지 차 있다. 하나를 더하려면 하나를 뺀다. `./make.sh check rank`
-- 꼬리는 처음에 가운데. 동작에 따라 관성으로만 조금 흔들린다. 치마 속을 지나 밑단 아래로 나오고, 치마를 뚫지 않는다.
-- 뒷머리는 허리 리본 **바깥**으로 곧게 내려온다. 그래서 뒤쪽 겹침(IoU .858)이 원본 그림보다 낮은 것이 정상이다.
+- 꼬리는 처음에 가운데. 동작에 따라 관성으로만 조금 흔들린다. 치마 속을 지나 밑단 아래로 나오고, 치마를 뚫지 않는다. 뒤로 찬 다리는 옆으로 비킨다 (v5.6).
+- **백덤블링과 달리기로 확인한다** (사용자가 정함). 두세 장면 만에 지나가므로 0.1초마다 보는 검사로는 모자란다. `./make.sh check joints fast_web fast_mmd fast_vrm`
+- 뒷머리는 허리 리본 **바깥**으로 곧게 내려온다. 그래서 뒤쪽 겹침(IoU .857)이 앞이나 옆보다 낮은 것이 정상이다.
 - 머리카락 끝은 조금만 흔들린다.
 - 허리 리본은 옷과 따로 움직이는 단단한 조각이다. 치마 천의 뼈 무게를 섞지 않고(섞으면 달릴 때 늘어남), 치마에 밀려나기만 한다. 옷에 파고들지도 않게 한다.
 
 몸
-- 속옷(민소매 상의, 러플 드로어즈)은 몸과 한 덩어리이고 벗길 수 없다. 맨몸 모델은 만들지 않는다. 속옷은 넉넉하고 비치지 않고 수수하게. 속바지를 가까이서 찍거나 아래에서 올려다보는 사진은 만들지 않는다.
+- 속옷(민소매 상의, 러플 드로어즈)은 몸과 한 덩어리이고 벗길 수 없다. 맨몸 모델은 만들지 않는다. 속옷은 넉넉하고 비치지 않고 수수하게. 속바지를 가까이서 찍거나 아래에서 올려다보는 사진은 만들지 않는다. 치마가 들리는 동작은 몸을 끄고 캡슐로 대신 그린다(`tools/flip.py`).
 
 출처
 - 캐릭터 원작 上善无形 「溟月」, 메이드 디자인 ZipZipPipe, **CC BY-NC-SA 4.0**. `src/credit.py` 의 문구가 모든 파일과 페이지 아래에 들어간다. 지우지 않는다. 비상업.
@@ -127,7 +130,7 @@ $P tools/bowrun.py build/r.png v5.1 --wire                 # 허리 리본: 달�
 - 새 조각은 `grid()`/`shell()`/`plate()`/`tube_shell()`/`strand()` 로 만들어 `lattice.stack([조각…], 이름)` 에 넣으면 된다(격자인지 알아서 알아본다). 겉-단-안감이 한 바퀴 이어진 통은 `lattice.loop()`. **`solid.fuse` 나 `solid.Group` 으로 합치지 않는다** (이음매가 쪼개져 와이어프레임이 지저분해짐).
 - 조각에 붙이는 줄이기 설정은 `m.how = dict(…)`: `loose` 허용 오차 배율, `cols={'web': [...]}`/`lines=…` 남길 칸·줄을 직접 정함, `wave=물결 수`(물결마다 같은 칸), `sym=True` 좌우 대칭, `share=(묶음, 줄)` 같은 줄·칸을 쓰는 조각들, `sink={판: px}` 다른 조각 밑에 까는 판을 줄인 뒤 더 깊이. 뜻은 `lattice.lat` 의 설명에 있다.
 - **속에 묻히는 면은 넉넉히 띄운다.** 웹 판은 겉면에서 1.3px, VRChat 판은 3px 까지 벗어날 수 있다. 안감은 겉에서 4px 이상, 다른 옷 속에 들어가는 끝은 1.5px 이상.
-- 줄인 뒤 비집고 나온 자리는 `slim.nudge` 가 점을 조금 밀어 없앤다(웹 1.2px, MMD 1.8px, VRChat 3px 까지). 면을 늘리지 않는다.
+- 줄인 뒤 비집고 나온 자리는 `slim.nudge` 가 점을 조금 밀어 없앤다(웹 1.2px, MMD 1.8px, VRChat 3px 까지). 면을 늘리지 않는다. 손은 소매하고만 견준다(`slim.limbs`): 시험 자세에서 손이 치마에 닿으면 손가락 마디를 밀어 망가뜨렸다(v5.5 까지).
 - 살갗은 겨드랑이 속감(`outfit.gusset`)이 가린다. 어깨, 소매, 진동둘레를 고치면 `./make.sh check leak` 을 본다.
 - 물결 프릴은 물결 하나에 남길 칸을 손수 정한다(`cols=`). 오차에 맡기면 물결마다 3칸만 남아 끝선이 톱니처럼 각진다.
 
@@ -144,8 +147,8 @@ $P tools/bowrun.py build/r.png v5.1 --wire                 # 허리 리본: 달�
 
 1. `./make.sh keep 이전` 으로 지금 판을 남긴다.
 2. 코드를 고치고 `tools/prev.py`, `tools/look.py` 로 빨리 확인한다. 원본 그림과도 비교한다.
-3. `./make.sh`(면 줄이기만 바꿨으면 `again`) → `./make.sh check`.
-4. '실패'는 반드시 고친다. '달라짐'은 숫자가 나빠졌는지 보고 판단한다. 일부러 바꾼 것이면 `./make.sh check --save` 로 기준을 새로 남긴다.
+3. `./make.sh`(면 줄이기나 동작만 바꿨으면 `again`) → `./make.sh check`. 웹의 흔들림(`web/rig.js`)이나 동작을 크게 바꿨으면 그 앞에 `venv/bin/python src/slimpose.py` 로 시험 자세를 다시 녹화한다.
+4. '실패'는 반드시 고친다. '달라짐'은 숫자가 나빠졌는지 보고 판단한다. 일부러 바꾼 것이면 `./make.sh check --save` 로 기준을 새로 남긴다. 그다음 `./make.sh check docs` 로 문서에 적힌 숫자가 새 기준과 맞는지 보고 고친다.
 5. `tools/compare.py 이전 …` 으로 전/후 사진을 만들어 보여 주고, 무엇이 나빠졌는지도 말한다.
 6. 커밋. `data/sag.json`(물리 처짐을 잰 값)은 MMD 판의 모양이나 물리가 바뀌면 함께 바뀐다. 같이 커밋한다.
 

@@ -41,3 +41,9 @@ def compiled(src, cc, *flags):
     if not os.path.exists(so) or os.path.getmtime(so) < os.path.getmtime(src):
         subprocess.run([cc, '-O3', '-march=native', '-shared', '-fPIC', '-w', *flags, '-o', so, src, '-lm'], check=True)
     return os.path.abspath(so)
+
+
+def preview():
+    """MMD, VRM 시험 페이지(build/mmdjs, build/vrmjs)가 web/preview 의 코드보다 낡았으면 다시 만듦. 저장소를 새로 받은 뒤 ./setup.sh 를 또 돌리지 않아도 되게"""
+    old = [f'build/{d}/bundle.js' for d in ('mmdjs', 'vrmjs')]; new = max(os.path.getmtime(f) for f in ('web/build.mjs', 'web/preview/mmd.js', 'web/preview/vrm.js'))
+    if not all(os.path.exists(f) and os.path.getmtime(f) >= new for f in old): subprocess.run(['node', 'web/build.mjs', 'preview'], check=True)

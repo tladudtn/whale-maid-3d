@@ -1,4 +1,4 @@
-"""검사를 한꺼번에 돌리고 기준(checks/baseline = v5.5 의 결과)과 달라진 줄만 보여 줌. 전체 결과는 build/check/<이름>.txt
+"""검사를 한꺼번에 돌리고 기준(checks/baseline = v5.6 의 결과)과 달라진 줄만 보여 줌. 전체 결과는 build/check/<이름>.txt
 python checks/run.py                모두
 python checks/run.py closed page    고른 것만
 python checks/run.py --save [이름]   지금 결과를 새 기준으로 (모양을 일부러 바꿔 숫자가 달라졌을 때)
@@ -12,13 +12,14 @@ PY = sys.executable; W = 'build/check'; BASE = 'checks/baseline'
 py = lambda s: [PY, *s.split()]
 CHECKS = {                                                   # 이름: (설명, 명령들, 꼭 지켜야 하는 것: 결과에 있어야 하는 글(정규식, 몇 번) 또는 있으면 안 되는 글)
     'closed': ('닫힌 메시', [py('checks/closed.py')], [(r'열린 메시 \[\]', 3)], None),
+    'thin': ('줄인 세 판: 좌우 손, 밑단 프릴, 정밀 모델과의 거리', [py('checks/thin.py'), py('tools/slimcheck.py')], [(r'^줄인 판 이상 없음$', 1)], None),
     'eyes': ('눈 메시의 칸과 가운데 정렬', [py('checks/eyes.py')], [(r'^눈 격자 기준 안$', 1)], None),
     'valid': ('GLB, VRM 형식', [['node', 'checks/validate.cjs', 'build/whale_maid.vrm', 'out/whale_maid_v4.glb']], [(r'errors 0 ', 2)], None),
     'pmx': ('PMX 형식', [py('checks/pmx_read.py build/pmx/whale_maid.pmx')], [(r'문제 \[\] \| 열린 변 0 홀수 변 0', 1)], None),
     'inside': ('뒤집혀 보이는 면', [py('checks/inside.py')], [], None),
     'fold': ('표정을 겹쳤을 때 얼굴 접힘', [['env', 'TRACK=1', 'DETAIL=0.32', *py('checks/face_fold.py')]], [], None),
     'shoulder': ('팔을 들 때 어깨 접힘', [py('checks/foldover.py')], [], None),
-    'views': ('삼면도와 겹침', [py('checks/views.py')], [], None),
+    'views': ('삼면도와 겹침, 윤곽 폭, 눈·입·턱 자리', [py('checks/views.py'), py('tools/measure.py')], [], None),
     'page': ('뷰어 페이지, 휴대폰 크기', [py('checks/page.py'), py('checks/mobile.py')], [(r'오류 없음', 2), (r'셰이더 이름 겹침: 없음 \| 빈 재질: 0', 1)], None),
     'strict': ('까다로운 휴대폰 드라이버 흉내', [py(f'checks/strict.py out/model.html {W}/strict_{m}.png {m}') for m in ('names', 'tones', 'all')], [(r'오류 없음', 3)], None),
     'site': ('공유용 페이지 = 뷰어 페이지', [py('checks/sitetest.py')], [(r'다른 픽셀 0 /', 7)], r'다른 픽셀 [1-9]'),
@@ -36,8 +37,13 @@ CHECKS = {                                                   # 이름: (설명, 
     'ribbon_vrm': ('리본-옷 (VRM)', [py('checks/pierce_ribbon.py vrm build/lite.pkl')], [], None),
     'limbs': ('팔다리-옷 (웹)', [py('checks/pierce_all.py')], [], None),
     'legs_vrm': ('다리·안감·프릴-치마 (VRM)', [py('checks/pierce_legs.py')], [(r'^합계 \d+ 장면: 다리 0,', 1), (r'^밑단 위로 나온 프릴 없음$', 1)], None),
+    'joints': ('동작의 무릎과 손가락', [py('checks/joints.py')], [(r'^무릎과 손가락 기준 안$', 1)], None),
+    'fast_web': ('빠른 동작의 다리·치마·리본·꼬리 (웹, 1/30초마다)', [py('checks/skirt.py web')], [(r'^빠른 동작 기준 안$', 1)], None),
+    'fast_mmd': ('빠른 동작의 다리·치마·리본·꼬리 (MMD)', [py('checks/skirt.py mmd')], [(r'^빠른 동작 기준 안$', 1)], None),
+    'fast_vrm': ('빠른 동작의 다리·치마·리본·꼬리 (VRM)', [py('checks/skirt.py vrm')], [(r'^빠른 동작 기준 안$', 1)], None),
     'settle': ('흔들림이 제자리로 돌아오는지 (VRM)', [py('checks/settle.py')], [(r'^못 돌아온 사슬 없음$', 1)], None),
     'rank': ('VRChat 성능 등급', [py('checks/vrcrank.py')], [(r'^PC 등급 (Excellent|Good) 이상$', 1)], None),
+    'docs': ('문서에 적힌 이름과 숫자', [py('checks/docs.py')], [(r'^문서 이상 없음$', 1)], None),
     'unity': ('유니티 묶음, FBX', [['bash', 'checks/unity_refs.sh'], py(f'src/unitypkg.py {W}/face.unitypackage'), py(f'checks/unity_package.py {W}/face.unitypackage'), py('checks/unity_fx.py'), py('checks/fbx_keys.py')], [(r'모델에 없는 것 없음', 1), (r'^문제 0$', 1), (r'어긋남 0 ', 1), (r'빈 클립을 든 상태 없음', 1), (r'이름 차이 없음', 1)], None),
 }
 NOISE = re.compile(r'GL Driver|^LOG|404|agent-proxy|DeprecationWarning')
@@ -66,6 +72,7 @@ def main():
         os.makedirs(BASE, exist_ok=True)
         for n in want: open(f'{BASE}/{n}.txt', 'w', encoding='utf-8').write(open(f'{W}/{n}.txt', encoding='utf-8').read())
         print('새 기준으로 저장:', ' '.join(want)); return
+    here.preview()
     with ThreadPoolExecutor(max(2, here.JOBS // 2)) as ex:    # 크롬이 CPU 로 그리므로 절반만 함께
         for n, (out, crash, t) in zip(want, ex.map(one, want)):
             d, _, must, never = CHECKS[n]; s = '\n'.join(out); base = open(f'{BASE}/{n}.txt', encoding='utf-8').read().splitlines() if os.path.exists(f'{BASE}/{n}.txt') else None
