@@ -229,10 +229,10 @@ def physics(B_, K):
     rigid('上半身2', '上半身2', 1, (52 * px_, 40 * px_, 42 * px_), P(0, 424, 848), (0, 0, 0), BODY)
     rigid('上半身', '上半身', 1, (50 * px_, 30 * px_, 44 * px_), P(0, 505, 848), (0, 0, 0), BODY)
     # 가슴 앞 옷과 앞치마 프릴, 가슴 리본: 옆머리가 옷 속으로 들어가지 않게 (옆머리하고만 부딪힘). 팔을 들면 소매도 옆머리를 밀어냄
-    rigid('胸', '上半身2', 0, (85 * px_, 0, 0), P(0, 405, 862), (0, 0, 0), CHEST)
+    rigid('胸', '上半身2', 0, (80 * px_, 0, 0), P(0, 405, 862), (0, 0, 0), CHEST)
     for j, s in (('左', 1), ('右', -1)):
-        rigid(j + '胸', '上半身2', 0, (100 * px_, 0, 0), P(72 * s, 405, 912), (0, 0, 0), CHEST)
-        rigid(j + '胸リボン', '上半身2', 0, (19 * px_, 0, 0), P(20 * s, 381, 802), (0, 0, 0), CHEST)      # 가슴 리본의 두 날개
+        rigid(j + '胸', '上半身2', 0, (95 * px_, 0, 0), P(72 * s, 405, 912), (0, 0, 0), CHEST)
+        rigid(j + '胸リボン', '上半身2', 0, (24 * px_, 0, 0), P(22 * s, 381, 802), (0, 0, 0), CHEST)      # 가슴 리본의 두 날개
     rigid('下半身', '下半身', 0, (54 * px_, 0, 0), P(0, 610, 852), (0, 0, 0), LEG)
     for j in '左右':
         rigid(j + '肩', j + '肩', 0, (24 * px_, 0, 0), pos(j + '腕'), (0, 0, 0), BODY)
@@ -242,13 +242,16 @@ def physics(B_, K):
         capsule(j + '足', j + '足', pos(j + '足'), pos(j + 'ひざ'), 36 * px_, group=LEG, short=.4)
         capsule(j + 'ひざ', j + 'ひざ', pos(j + 'ひざ'), pos(j + '足首'), 28 * px_, group=LEG, short=.6)
 
-    def soft(names, root, r, group, mass, damp, lim, spring, first=None, grow=1.0, fade=.8, ball=None):
-        """매달린 사슬. lim: 마디마다 (처짐, 들림, 비틀림, 옆) 허용 각도 (목록이면 마디마다 따로). 쉬는 자세가 곧 거의 가장 처진 자세"""
+    def soft(names, root, r, group, mass, damp, lim, spring, first=None, grow=1.0, fade=.8, ball=None, plate=None):
+        """매달린 사슬. lim: 마디마다 (처짐, 들림, 비틀림, 옆) 허용 각도 (목록이면 마디마다 따로). 쉬는 자세가 곧 거의 가장 처진 자세
+        plate: 납작한 가닥이면 마디마다 (반폭 px, 폭 쪽으로 옮길 px, 겉이 보는 방향). 캡슐 대신 상자로 지어 가닥의 두 가장자리도 옷에 부딪힘"""
         prev = root
         for i, n in enumerate(names):
             a, b = pos(n), tail(n)
             if ball and i < len(ball):                       # 굵은 마디는 공 모양 (마디보다 굵어 캡슐이 안 됨)
                 rigid(n, n, 0, (ball[i] * px_, 0, 0), (a + b) / 2, euler(b - a), group, mass=mass * fade ** i, damp=damp, kind=1)
+            elif plate:
+                w, off, o = plate[i]; rt = frame3(b - a, o); rigid(n, n, 1, (w * px_, np.linalg.norm(b - a) * .46, 3.5 * px_), (a + b) / 2 + mat(rt)[:, 0] * off * px_, rt, group, mass=mass * fade ** i, damp=damp, kind=1)
             else:
                 capsule(n, n, a, b, r * px_, group=group, mass=mass * fade ** i, damp=damp, kind=1, fit=True)
             q = np.array(lim[i] if isinstance(lim, list) else first if (i == 0 and first is not None) else lim, float) * grow ** i
@@ -265,7 +268,9 @@ def physics(B_, K):
     for j in '左右':
         for nm, r, q in (('後髪A', 14, .5), ('後髪B', 13, .85), ('後髪C', 11, 1)):
             soft([f'{j}{nm}{i}' for i in range(1, 6)], '髪元', r, HAIR, .8, (.86, .985), (1.2, 9.5 * q, 1.5 * q, 3.0 * q), 45, first=(.8, 6 * q, 1.2 * q, 2.4 * q), grow=.92)
-        soft([f'{j}横髪{i}' for i in range(1, 5)], '髪元', 8, LOCK, .4, (.90, .988), (.4, 8, 1.6, 2.7), 70, first=(.3, 7, 1.2, 2.2))
+        s = 1 if j == '左' else -1; look = lambda t: np.array([np.sin(np.radians(t)) * s, .05, np.cos(np.radians(t))]) * F      # 가닥의 겉이 보는 쪽 (hair.side_strands 의 turn)
+        side = lambda k: 1.0 if (mat(frame3(tail(f'{j}横髪{k}') - pos(f'{j}横髪{k}'), look(45)))[:, 0] * [s, 0, 0]).sum() > 0 else -1.0      # 상자의 폭 방향이 바깥(귀 쪽)이면 +1
+        soft([f'{j}横髪{i}' for i in range(1, 5)], '髪元', 8, LOCK, .4, (.90, .988), (.4, 8, 1.6, 2.7), 70, first=(.3, 7, 1.2, 2.2), plate=[(w, o * side(k + 1), look(t)) for k, (w, o, t) in enumerate(((18, 4, 50), (20, 4, 46), (16, -2, 33), (12, 0, 34)))])
         soft([j + '耳'], '頭', 8, SOFT, .25, (.6, .95), (1.5, 11, 3, 6), 90)
     # 앞머리와 구레나룻 위쪽: 이마와 뺨 쪽(안)으로는 1도쯤만, 바깥으로는 조금 넉넉히. 처지는 쪽이 안인지 바깥인지는 마디가 기운 쪽에 달림
     for nm in ('前髪中', '左前髪', '右前髪', '左もみあげ', '右もみあげ'):

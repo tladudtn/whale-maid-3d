@@ -73,7 +73,7 @@ class Strand:
         P = np.concatenate([A, H(CX + lo[:, 0], lo[:, 1], lo[:, 2])]); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; ok = np.r_[True, np.diff(d) > 1e-6]
         f = make_interp_spline(d[ok], P[ok], 3); s.s = np.linspace(0, d[-1], NF); C = f(s.s); C = np.stack([gaussian_filter1d(C[:, k], 2.5, mode='nearest') for k in range(3)], 1); C[0], C[-1] = P[0], P[-1]
         for sg, y1, wd in ((22, 436, 34), (13, 446, 34)):      # 등에 붙은 부분과 늘어진 부분이 만나는 자리가 각지지 않게 둥글림
-            q = np.stack([gaussian_filter1d(C[:, k], sg, mode='nearest') for k in range(3)], 1); y = px(C)[1]; up_ = np.arange(NF) < int(np.argmax(y > 484)) if (y > 484).any() else np.arange(NF) < NF * .9; C = C + (q - C) * (np.exp(-((y - y1) / wd) ** 2) * up_ * (1 - smooth(446, 484, y)))[:, None]
+            q = np.stack([gaussian_filter1d(C[:, k], sg, mode='nearest') for k in range(3)], 1); y = px(C)[1]; up_ = np.arange(NF) < int(np.argmax(y > 484)) if (y > 484).any() else smooth(1.0, .74, np.arange(NF) / NF); C = C + (q - C) * (np.exp(-((y - y1) / wd) ** 2) * up_ * (1 - smooth(446, 484, y)))[:, None]
         T = unit(np.gradient(C, axis=0)); x, y, dd = px(C); s.sj = float(np.interp(SPLIT, np.maximum.accumulate(y) + np.arange(NF) * 1e-7, s.s))
         o = unit(np.stack([x / np.maximum(EX(y), 1) ** 2, 0 * x, -(dd - EC(y)) / np.maximum(ED(y), 1) ** 2], 1)); N = unit(o - (o * T).sum(1, keepdims=True) * T)
         e = sheet(np.array([s.top + 3.0]), np.array([330.0])) - sheet(np.array([s.top - 3.0]), np.array([330.0])); i = int(np.argmin(np.abs(y - 330))); W = np.cross(N, T); sg = 1 if (W[i] * e[0]).sum() > 0 else -1; W = W * sg
@@ -145,8 +145,8 @@ def layout():
     A += [inn('0', I0, 30, var=3, rank=.9), inn('1L', I1, 30, var=1, rank=1.0), inn('1R', _mirror(I1, 5, -2), 30, var=2, rank=1.05), inn('2L', I2, 31, var=0, rank=1.2), inn('2R', _mirror(I2, -5, 3), 31, var=3, rank=1.2),
           inn('3L', I3, 31, var=2, rank=1.1), inn('3R', _mirror(I3, 4, 0), 31, var=0, rank=1.1), inn('4L', I4, 29, var=1, rank=1.0), inn('4R', _mirror(I4, -4, 2), 29, var=2, rank=1.0), inn('5L', I5, 25, th=9, var=3, rank=1.1), inn('5R', _mirror(I5, 4, 0), 25, th=9, var=1, rank=1.1)]
     cur = lambda nm, ln, w, off, hw, **k: Strand('c_' + nm, k.pop('rank', .5), ln, w, 9, off=off, y0=246.0, tone=.90, line_=.8, hw=hw, wprof=[(0, 1), (.3, .84), (.6, .56), (.85, .24), (1, 0)], **k)
-    A += [cur('0', C0, 54, -45, 15.5, var=0, rank=.6), cur('1L', C1, 52, -42, 15.5, var=2), cur('1R', _mirror(C1, 5, -2), 52, -42, 15.5, var=1), cur('2L', C2, 48, -36, 15.0, var=3, rank=.55), cur('2R', _mirror(C2, -5, 2), 48, -36, 15.0, var=0, rank=.55),
-          cur('3L', C3, 40, -28, 14.0, var=1), cur('3R', _mirror(C3, 4, 1), 40, -28, 14.0, var=2)]
+    A += [cur('0', C0, 40, -45, 15.5, var=0, rank=.6), cur('1L', C1, 38, -42, 15.5, var=2), cur('1R', _mirror(C1, 5, -2), 38, -42, 15.5, var=1), cur('2L', C2, 36, -36, 15.0, var=3, rank=.55), cur('2R', _mirror(C2, -5, 2), 36, -36, 15.0, var=0, rank=.55),
+          cur('3L', C3, 32, -28, 14.0, var=1), cur('3R', _mirror(C3, 4, 1), 32, -28, 14.0, var=2)]
     return [s.build() for s in A]
 
 

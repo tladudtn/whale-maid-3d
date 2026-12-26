@@ -62,8 +62,8 @@ def quads(m, T, tv, opp, tm=None):
 
 PUSH = dict(web=.012, mmd=.018, vrc=.03)                    # 비집고 나온 자리의 점을 옮길 수 있는 거리 (단위)
 LEVEL = {      # 허용 오차: pos 자리(px), nrm 법선(라디안쯤), uv 그림이 밀리는 양(px), col 색, ao 그늘, line 외곽선 굵기, pose 다른 자세에서의 자리(pos 의 몇 배), morph 표정(px), long 가장 긴 변(px), grid 격자 조각의 자리와 값에 곱하는 배율
-    'web': dict(pos=.42, nrm=.105, uv=.70, col=.024, ao=.18, line=.18, pose=2.4, morph=.22, long=24, quad=21, tri=9, warp=45, run=5, least=3.5, face=.28, most=1.0, grid=1.3),
-    'mmd': dict(pos=1.05, nrm=.22, uv=1.5, col=.046, ao=.34, line=.34, pose=2.2, morph=.36, long=36, quad=18, tri=7, warp=54, run=4, least=2.6, face=.42, most=1.6, grid=1.0),
+    'web': dict(pos=.42, nrm=.105, uv=.70, col=.024, ao=.18, line=.18, pose=2.4, morph=.22, long=24, quad=21, tri=9, warp=45, run=5, least=3.5, face=.28, most=1.0, grid=1.37),
+    'mmd': dict(pos=1.05, nrm=.22, uv=1.5, col=.046, ao=.34, line=.34, pose=2.2, morph=.36, long=36, quad=18, tri=7, warp=54, run=4, least=2.6, face=.42, most=1.6, grid=1.04),
     'vrc': dict(pos=2.5, nrm=.42, uv=3.0, col=.095, ao=.58, line=.58, pose=2.0, morph=.50, long=54, quad=14, tri=6, warp=66, run=3, least=2.0, face=.45, most=2.9, grid=.62)}
 CALM = {'frill': 1.9, ('headdress', 'frill'): 1.0, 'dress': 1.4, 'sleeve': 1.3, 'apron': 1.3, 'plain': 1.2, 'corset': 1.2}      # 격자로 지은 옷에서 재질마다 곱하는 배율: 넓고 완만한 천과 잔물결은 1px 쯤 벗어나도 눈에 띄지 않음
 CLOTH = {'dress', 'apron', 'socks', 'shoes', 'headdress', 'chest', 'skirtRibbons', 'base'}      # 앞뒷면이 있는 얇은 천이 든 파츠
