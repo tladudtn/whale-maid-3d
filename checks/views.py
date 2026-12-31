@@ -18,7 +18,8 @@ for n in V:
     a, b = orig(n), snap(L, n, view=n); out[n] = (a, b)
     ma, mb = binary_fill_holes(mask(a)), binary_fill_holes(mask(b))
     print(n, '겹침(IoU)', round((ma & mb).sum() / (ma | mb).sum(), 3), '원본만', round((ma & ~mb).sum() / ma.sum(), 3), '모델만', round((mb & ~ma).sum() / ma.sum(), 3))
-    qa, qb = body(ma), body(mb); print(n, '윤곽', '앞 끝 깊이' if n == 'side' else '폭', '(그림→모델 px)', ' '.join(f'y{y} {edge(qa, n, y):.0f}→{edge(qb, n, y):.0f}' for y in YS[n]))
+    qa, qb = body(ma), body(mb); at = [y for y in YS[n] if all(m[round((y - V[n][0][1]) * Z)].any() for m in (qa, qb))]      # 등신이 낮으면 위쪽 높이에는 아무것도 없음
+    print(n, '윤곽', '앞 끝 깊이' if n == 'side' else '폭', '(그림→모델 px)', ' '.join(f'y{y} {edge(qa, n, y):.0f}→{edge(qb, n, y):.0f}' for y in at))
     d = np.full((*ma.shape, 3), 255, np.uint8); d[ma & mb] = (205, 210, 225); d[ma & ~mb] = (230, 70, 70); d[mb & ~ma] = (60, 120, 240); out[n] += (Image.fromarray(d),)
 A = row(*out['front'][:2], *out['side'][:2], *out['back'][:2]); A.resize((2560, round(2560 * A.height / A.width)), Image.LANCZOS).save('build/cmp_all.png')
 row(out['front'][2], out['side'][2], out['back'][2]).resize((1300, round(1300 * 1870 / (1180 + 830 + 1200 + 16))), Image.LANCZOS).save('build/cmp_d.png')

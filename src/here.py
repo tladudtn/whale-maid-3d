@@ -3,6 +3,7 @@ import functools
 import os
 import shutil
 import subprocess
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if os.path.realpath(os.getcwd()) != os.path.realpath(ROOT):
@@ -47,8 +48,8 @@ def compiled(src, cc, *flags):
     """C, C++, Rust 코드를 build/ 에 컴파일해 둠 (소스가 바뀌었을 때만 다시). -> .so 경로"""
     so = 'build/' + os.path.splitext(os.path.basename(src))[0] + '.so'
     if not os.path.exists(so) or os.path.getmtime(so) < os.path.getmtime(src):
-        tmp = f'{so}.{os.getpid()}'                          # 여러 프로세스가 동시에 컴파일해도 반쯤 쓰인 파일을 읽지 않게, 다 만든 뒤 한 번에 바꿔 넣음
-        subprocess.run([cc, *flags, '-o', tmp, src] if cc == 'rustc' else [cc, '-O3', '-march=native', '-shared', '-fPIC', '-w', *flags, '-o', tmp, src, '-lm'], check=True); os.replace(tmp, so)
+        with tempfile.TemporaryDirectory(dir='build') as d:      # 여러 프로세스가 동시에 컴파일해도 되게 저마다 제 폴더에서 만든 뒤 한 번에 바꿔 넣음 (rustc 는 결과 옆에 이름이 같은 중간 파일을 두므로, 결과의 이름만 다르게 하면 서로 덮어써서 멈춤)
+            tmp = os.path.join(d, os.path.basename(so)); subprocess.run([cc, *flags, '-o', tmp, src] if cc == 'rustc' else [cc, '-O3', '-march=native', '-shared', '-fPIC', '-w', *flags, '-o', tmp, src, '-lm'], check=True); os.replace(tmp, so)
     return os.path.abspath(so)
 
 

@@ -17,6 +17,9 @@
 | 벨트·단추·장식, 허리와 관절의 뼈 무게 | `doc/skinning.md`: 늘어나지 않게 하는 방법, 비틀림이 일어나는 높이 |
 | 왜 이렇게 정했는지 | `doc/feedback.md`: 웹 세션에서 사용자가 지적하고 정한 것 |
 | 자료를 새로 가져올 때 | `doc/sources.md`: 참고한 자료와 라이선스 |
+| 새 파츠를 더하거나 **새 캐릭터**를 만들 때 | `doc/guide.md`: 이름을 적을 표(4절), 바꾸는 차례와 단계마다 넘어가도 되는 때(5절) |
+| 메시의 모양이나 칸 | `doc/mesh.md`: 짓는 방향, 부위마다 주의할 점, 지킬 숫자, 끝났다고 볼 기준 |
+| 어느 작업이든 시작할 때, 이상한 것의 원인 찾기 | `doc/tools.md`: 작업마다 시작 전·고치는 동안·넘어가기 전에 부를 도구(2절) |
 
 ## 명령
 
@@ -51,6 +54,8 @@
 
 ```bash
 P=venv/bin/python
+$P tools/crop.py build/c.png 230 100 470 345 4               # 원본을 px 눈금과 함께 확대. rows 100 940 20 이면 높이마다 윤곽을 숫자로
+$P tools/mksheet.py build/sheet.jpg …                      # 새 캐릭터의 그림을 좌표에 맞춘 삼면도로 (doc/guide.md 5-2)
 $P tools/look.py build/a.png 앞 뒤 얼굴                    # 정해 둔 방향. '방향;가운데;높이' 로 아무 데나
 $P tools/look.py build/a.png 앞 --kind=mmd                 # mmd, vrm 판
 $P tools/wires.py build/w.png hairBack bangC+bangL+bangR   # 뷰어의 와이어프레임 그대로
@@ -70,7 +75,9 @@ $P tools/flip.py build/f.png web 이전                      # 백덤블링의 �
 $P checks/skirt.py web flip,run -v                        # 빠른 동작을 1/30초마다: 문제가 있는 장면과 숫자 (mmd, vrm)
 ```
 
-만든 사진은 직접 열어 본 뒤 `xdg-open 파일` 로 사용자에게 띄워 준다. 사용법은 파일마다 맨 위에 적혀 있다.
+만든 사진은 직접 열어 본 뒤 `xdg-open 파일` 로 사용자에게 띄워 준다. 사용법은 파일마다 맨 위에, 하려는 일별로 묶은 것은 `doc/tools.md` 에 있다.
+
+문서는 **작업별로** 둔다: 절차 `guide.md`, 메시 `mesh.md`, 문제 `pitfalls.md`, 도구 `tools.md`, 자료 `sources.md`. 다른 캐릭터에서 알게 된 것도 따로 나누지 않고 여기에 더한다. 저장소에 없는 코드의 이름은 적지 않는다(클론한 사람이 찾을 수 없음).
 
 ## 만드는 순서
 
