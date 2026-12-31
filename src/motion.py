@@ -7,6 +7,7 @@ import numpy as np
 
 import body
 import memo
+import quick
 import retarget
 import rig
 from geo import *
@@ -270,9 +271,7 @@ def make(M):
 
 def quat(m):
     """회전 행렬 -> (x, y, z, w)"""
-    from scipy.spatial.transform import Rotation
-    q = Rotation.from_matrix(m).as_quat()
-    return q if q[3] >= 0 else -q
+    return quick.quats(m)
 
 
 _MADE = {}
@@ -292,7 +291,7 @@ def tracks(M):
     out = {}
     for name, c in clips(M).items():
         S_ = c['solved']; bones = [b.name for b in M.K.bones if any(b.name in s[0] for s in S_)]
-        q = np.array([[quat(s[0].get(b, np.eye(3))) for b in bones] for s in S_])
+        q = quat([[s[0].get(b, retarget.I3) for b in bones] for s in S_])
         for i in range(1, len(q)):                           # 부호가 튀지 않게
             f = (q[i] * q[i - 1]).sum(-1) < 0; q[i][f] *= -1
         keys = sorted({k for s in S_ for k in s[2]})
@@ -305,27 +304,15 @@ MORPH_JP = {'blink': 'まばたき', 'happy': '笑い', 'mouth_laugh': 'ワ', 'm
 SKIP = ('skirt', 'hair', 'tail', 'bow', 'strand', 'sidelock', 'bang', 'ahoge', 'fluke', 'ear', 'eye')
 
 
-def thin(v, tol, dist):
-    """이어진 열쇠 v[프레임] 에서 앞뒤 열쇠 사이의 직선으로 충분한 것을 덜어 냄 -> 남길 프레임. dist(a, b, 비율, 실제) = 어긋난 양"""
-    keep = {0, len(v) - 1}; st = [(0, len(v) - 1)]
-    while st:
-        a, b = st.pop()
-        if b - a < 2: continue
-        e = [dist(v[a], v[b], (i - a) / (b - a), v[i]) for i in range(a + 1, b)]; k = int(np.argmax(e))
-        if e[k] > tol: keep.add(a + 1 + k); st += [(a, a + 1 + k), (a + 1 + k, b)]
-    return sorted(keep)
+def thin(v, tol, ball=False):
+    """이어진 열쇠 v[프레임] 에서 앞뒤 열쇠 사이의 직선으로 충분한 것을 덜어 냄 -> 남길 프레임. ball: 쿼터니언 (tol 은 도)"""
+    return quick.thin(v, tol, ball)
 
 
-def apart(v, tol, dist):
+def apart(v, tol, ball=False):
     """thin 과 같지만 열쇠 사이를 늘 2프레임 이상 둠. MMD 는 바로 다음 프레임에 열쇠가 있으면 사이를 잇지 않고 한 번에 건너뛰므로,
     빠르게 도는 몸통이 계단처럼 끊기고 거기에 매달린 치마·꼬리·머리카락이 튐"""
-    n = len(v); i = list(range(0, n, 2)); i = i if i[-1] == n - 1 else i[:-1] + [n - 1]; return [i[k] for k in thin(np.asarray(v)[i], tol, dist)]
-
-
-def slerp_err(a, b, u, x):
-    b = b if a @ b >= 0 else -b; c = min(a @ b, 1.0); t = np.arccos(c)
-    q = a * (1 - u) + b * u if t < 1e-4 else (a * np.sin(t * (1 - u)) + b * np.sin(t * u)) / np.sin(t)
-    return np.degrees(2 * np.arccos(min(abs(q / np.linalg.norm(q) @ x), 1.0)))
+    n = len(v); i = list(range(0, n, 2)); i = i if i[-1] == n - 1 else i[:-1] + [n - 1]; return [i[k] for k in thin(np.asarray(v)[i], tol, ball)]
 
 
 TRUNK = ('センター', '下半身', '上半身', '上半身2', '首', '頭', '尻尾元')      # 흔들리는 것이 매달린 뼈
@@ -372,10 +359,10 @@ def to_vmd(M, S_):
         for i in range(1, len(q)):
             if q[i] @ q[i - 1] < 0: q[i] *= -1
         p = np.array(pos.get(n, [zero] * len(q))); leg = n[1:] in ('足', 'ひざ', '足首', '足ＩＫ'); pick = apart if n in TRUNK else thin
-        ks = set(pick(q, .25 if leg else .4, slerp_err)) | (set(pick(p, .012, lambda a, b, u, x: np.linalg.norm(a * (1 - u) + b * u - x))) if n in pos else set())
+        ks = set(pick(q, .25 if leg else .4, True)) | (set(pick(p, .012)) if n in pos else set())
         F_ += [(n, i, p[i], q[i]) for i in sorted(ks)]
     for n, v in mor.items():
-        if max(v) > 0: Mo += [(n, i, v[i]) for i in thin(v, .02, lambda a, b, u, x: abs(a * (1 - u) + b * u - x))]
+        if max(v) > 0: Mo += [(n, i, v[i]) for i in thin(v, .02)]
         else: Mo.append((n, 0, 0.0))
     return pmx.vmd(F_, Mo)
 

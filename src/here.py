@@ -1,4 +1,5 @@
 """이 컴퓨터에 맞는 값을 한곳에: 저장소 위치, 중간 결과 폴더(build/), 크롬, 글꼴, C 코드 컴파일, 함께 돌릴 일의 수"""
+import functools
 import os
 import shutil
 import subprocess
@@ -20,9 +21,16 @@ def chrome():
     return c
 
 
+@functools.cache
+def browser():
+    """크롬의 판. 판이 바뀌면 저장해 둔 움직임과 검사 결과를 쓰지 않음"""
+    return subprocess.run([chrome(), '--version'], capture_output=True, text=True).stdout.strip()
+
+
 def launch(p):
     """검사와 사진용 크롬. p: sync_playwright()"""
-    return p.chromium.launch(executable_path=chrome(), args=CHROME_ARGS)
+    import seen
+    return seen.watch(p.chromium.launch(executable_path=chrome(), args=CHROME_ARGS))
 
 
 def font(size, bold=True):
@@ -36,11 +44,11 @@ def font(size, bold=True):
 
 
 def compiled(src, cc, *flags):
-    """C, C++ 코드를 build/ 에 컴파일해 둠 (소스가 바뀌었을 때만 다시). -> .so 경로"""
+    """C, C++, Rust 코드를 build/ 에 컴파일해 둠 (소스가 바뀌었을 때만 다시). -> .so 경로"""
     so = 'build/' + os.path.splitext(os.path.basename(src))[0] + '.so'
     if not os.path.exists(so) or os.path.getmtime(so) < os.path.getmtime(src):
         tmp = f'{so}.{os.getpid()}'                          # 여러 프로세스가 동시에 컴파일해도 반쯤 쓰인 파일을 읽지 않게, 다 만든 뒤 한 번에 바꿔 넣음
-        subprocess.run([cc, '-O3', '-march=native', '-shared', '-fPIC', '-w', *flags, '-o', tmp, src, '-lm'], check=True); os.replace(tmp, so)
+        subprocess.run([cc, *flags, '-o', tmp, src] if cc == 'rustc' else [cc, '-O3', '-march=native', '-shared', '-fPIC', '-w', *flags, '-o', tmp, src, '-lm'], check=True); os.replace(tmp, so)
     return os.path.abspath(so)
 
 

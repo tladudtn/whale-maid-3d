@@ -10,6 +10,7 @@ python src/memo.py step 이름 --in 파일… --out 파일… -- 명령…    �
 python src/memo.py why 모듈.함수                                그 함수가 기대는 코드의 목록
 MEMO=0 이면 저장한 것을 쓰지 않고 모두 다시 계산 (새 결과는 저장함)"""
 import ast
+import fcntl
 import functools
 import glob
 import hashlib
@@ -22,6 +23,7 @@ import sys
 import numpy as np
 
 import here
+import seen
 
 DIR = 'build/memo'
 LIMIT = 3e9                                                  # 저장해 두는 양 (바이트). 넘으면 오래 안 쓴 것부터 지움
@@ -122,15 +124,15 @@ def _uses(mod, i):
 
 
 @functools.cache
-def reach(*roots):
-    """(모듈, 이름)들이 끝까지 기대는 문장 {(모듈, 번호)}, 파일들"""
+def reach(*roots, only=None):
+    """(모듈, 이름)들이 끝까지 기대는 문장 {(모듈, 번호)}, 파일들. only: 이 모듈들 안에서만 따라감"""
     todo, seen, st, files = list(roots), set(), set(), set()
     def take(m, i):
         if (m, i) in st: return
         st.add((m, i)); u, f = _uses(m, i); todo.extend(u); files.update(f)
     while todo:
         k = todo.pop()
-        if k in seen or not path(k[0]): continue
+        if k in seen or not path(k[0]) or only is not None and k[0] not in only: continue
         seen.add(k); m, name = k; M = module(m); [take(m, i) for i in _always(m)]
         if name == '*': [take(m, i) for i in range(len(M.body)) if not _main(M.body[i])]; todo += [(x, '*') for x in M.stars]
         elif name == '__main__': [take(m, i) for i in range(len(M.body)) if not isinstance(M.body[i], (ast.FunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom))]
@@ -155,6 +157,7 @@ def inside(f):
 
 def file(f):
     """파일의 내용 (폴더면 그 안의 모두). .pkl 은 담긴 값으로 봄 (같은 값도 만든 길에 따라 바이트가 다를 수 있음)"""
+    seen.note('r', f)                                        # 저장한 것을 꺼내 써도, 그것이 기댄 파일은 검사가 읽은 것으로 침
     if not os.path.exists(f): return 'none'
     if os.path.isdir(f): return _hex(*(f'{x} {file(x)}' for x in inside(f)))
     q = os.stat(f)
@@ -168,8 +171,8 @@ def file(f):
 def _base(): return _hex(sys.version, *(_file(f, 0, 0) for f in ('requirements.txt', 'package-lock.json')))
 
 
-def code(*roots, without=()):
-    st, files = reach(*roots); return _hex(_base(), *(os.environ.get(e, '') for e in ENV), *(f'{m} {_text(m, i)}' for m, i in sorted(st)), *(f'{f} {file(f)}' for f in sorted(files) if f not in without))
+def code(*roots, without=(), only=None):
+    st, files = reach(*roots, only=only); return _hex(_base(), *(os.environ.get(e, '') for e in ENV), *(f'{m} {_text(m, i)}' for m, i in sorted(st)), *(f'{f} {file(f)}' for f in sorted(files) if f not in without))
 
 
 # ---------------------------------------------------------------- 자료
@@ -198,7 +201,7 @@ def value(x):
 # ---------------------------------------------------------------- 저장
 def key(fn, args=(), files=()):
     m = fn.__module__; m = os.path.basename(sys.modules[m].__file__)[:-3] if m == '__main__' else m
-    v, kinds = value(args); return _hex(m, fn.__qualname__, code((m, fn.__qualname__), *sorted(kinds)), v, *(f'{f} {file(f)}' for f in files))
+    v, kinds = value(args); [seen.note('c', f'{a} {b}') for a, b in ((m, fn.__qualname__), *sorted(kinds))]; return _hex(m, fn.__qualname__, code((m, fn.__qualname__), *sorted(kinds)), v, *(f'{f} {file(f)}' for f in files))
 
 
 def load(name, k):
@@ -216,10 +219,15 @@ def save(name, k, r):
     os.replace(t, f)
 
 
-def call(fn, *args, files=(), name=None):
-    """fn(*args). 전에 같은 것을 계산했으면 저장한 값. 넘겨받은 값을 고치는 함수에는 쓰지 말 것 (고친 것이 남지 않음)"""
+def call(fn, *args, files=(), name=None, wait=False):
+    """fn(*args). 전에 같은 것을 계산했으면 저장한 값. 넘겨받은 값을 고치는 함수에는 쓰지 말 것 (고친 것이 남지 않음). wait: 여러 프로세스가 한꺼번에 부를 때 한 번만 계산"""
     name = name or fn.__qualname__; k = key(fn, args, files); ok, r = load(name, k)
-    if not ok: r = fn(*args); save(name, k, r)
+    if ok: return r
+    if not wait: r = fn(*args); save(name, k, r); return r
+    os.makedirs(f'{DIR}/{name}', exist_ok=True)
+    with open(f'{DIR}/{name}/{k[:12]}.lock', 'w') as f:      # 다른 프로세스가 같은 것을 계산하고 있으면 기다렸다가 그 결과를 씀
+        fcntl.flock(f, fcntl.LOCK_EX); ok, r = load(name, k)
+        if not ok: r = fn(*args); save(name, k, r)
     return r
 
 

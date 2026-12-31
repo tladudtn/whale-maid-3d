@@ -9,7 +9,7 @@ import numpy as np
 import trimesh
 from trimesh.ray.ray_pyembree import RayMeshIntersector
 import rig
-from frames import each
+from frames import each, moving
 from geo import *
 SX = rig.SXY
 Z0 = (NECK_D - 846.0) * SX
@@ -78,30 +78,9 @@ if __name__ == '__main__':
         report('기본', C.run(pose_mats(C.K, {})), C.t)
         for v in ('front', 'side', 'back'): report(v, C.run(pose_mats(C.K, rig.drawing_pose(v, C.K))), C.t)
     elif sys.argv[1] in ('mmd', 'vrm'):
-        import json
-        if sys.argv[1] == 'mmd':
-            from mmdview import MMD
-            info = pickle.load(open('build/pmx_info.pkl', 'rb')); name = {b['src']: b['name'] for b in info['bones'] if b['src']}; k = None
-            b = MMD('/pmx/all.vmd', True); import pmx; KM = pmx.KM
-            js = """([n, dt]) => { const o = []; for (let i = 0; i < n; i++) { window.helper.update(1 / 30); if (i % dt) continue; window.mesh.updateMatrixWorld(true); const s = window.mesh.skeleton, r = {}; s.bones.forEach((q, j) => { r[q.name] = q.matrixWorld.clone().multiply(s.boneInverses[j]).elements.slice(); }); o.push(r); } return o; }"""
-            v = pickle.load(open('build/vmd_info.pkl', 'rb')); fr = b.pg.evaluate(js, [v['n'], 3]); b.close(); at = v['at'] + [('', v['n'])]
-            parts = [(p, fr[i // 3:j // 3], .1) for (p, i), (_, j) in zip(at, at[1:])]
-            AP = rig.pose(C.K, rig.arm_pose(C.K, pmx.DOWN))      # MMD 의 기본 자세는 팔을 40도 내린 자세
-        else:
-            from vrmview import moves
-            parts = moves(C.K)
         tot = 0
-        for lab, fr, dt in parts:
-            def one(r):
-                if sys.argv[1] == 'vrm': return C.run(r)
-                M = np.tile(np.eye(4), (len(C.K.bones), 1, 1))
-                for i, q in enumerate(C.K.bones):
-                    e = r.get(name.get(q.name, ''))
-                    if e is not None:
-                        m = np.array(e).reshape(4, 4).T; M[i][:3, :3] = m[:3, :3]; M[i][:3, 3] = m[:3, 3] / KM
-                    M[i] = M[i] @ np.vstack([AP[i][:3], [0, 0, 0, 1]])
-                return C.run(M)
-            res = each(one, fr)
+        for lab, fr, dt in moving(sys.argv[1]):
+            res = each(C.run, fr)
             n = np.array([x[0] for x in res]); dp = np.array([x[1].max() for x in res]); w = int(n.argmax()); tot += (n > 0).sum()
             print(f'{lab:10s} 장면 {len(res)}  뚫린 장면 {(n > 0).sum():3d}  가장 심한 장면 {w * dt:.1f}초: 교차 {n[w]}, 깊이 {dp[w]:.1f}px | 깊이 최대 {dp.max():.1f}px')
             if '-v' in sys.argv: print('   뚫린 때(초):', [round(float(x), 1) for x in np.where(n > 0)[0] * dt][:60])
@@ -110,10 +89,8 @@ if __name__ == '__main__':
                     if n[j]: report(f'   {j * dt:.1f}초', res[j], C.t)
         print('뚫린 장면 합계', tot)
     else:
-        from riglab import RigLab
-        L = RigLab(); bad = 0
-        for clip, sec in (('idle', 8), ('walk', 4), ('run', 3), ('turn', 9), ('wave', 5), ('dance', 17), ('curtsy', 6), ('flip', 3)):
-            fr = L.pg.evaluate("""([c, sec]) => { const r = window.model.rig, out = []; r.clip = null; r.play(c, 0); r.settle(); r.pose(0); r.solve(0, true); for (let k = 0; k < 60 * (sec + 1); k++) { r.update(1 / 60); if (k >= 30 && k % 6 === 0) out.push(Array.from(r.data)); } return out; }""", [clip, sec])
-            q = each(lambda f: C.run(np.array(f).reshape(-1, 3, 4)), fr); n = np.array([x[0] for x in q]); dp = np.array([x[1].max() for x in q]); w = int(n.argmax())
+        bad = 0
+        for clip, fr, _ in moving('web'):
+            q = each(C.run, fr); n = np.array([x[0] for x in q]); dp = np.array([x[1].max() for x in q]); w = int(n.argmax())
             print(f'{clip:7s} 장면 {len(fr)}  뚫린 장면 {(n > 0).sum():2d}  가장 심한 장면 {.5 + w * .1:.1f}초: 교차 {n[w]}, 깊이 {dp[w]:.1f}px | 깊이 최대 {dp.max():.1f}px'); bad += (n > 0).sum()
-        L.close(); print('뚫린 장면 합계', bad)
+        print('뚫린 장면 합계', bad)

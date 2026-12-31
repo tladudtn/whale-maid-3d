@@ -12,8 +12,10 @@ from scipy.ndimage import gaussian_filter1d, median_filter
 from scipy.spatial.transform import Rotation as Ro
 
 import outfit
+import quick
 import rig
 from geo import *
+from quick import damp, slerp
 
 RAW = 'data/presets/'
 CT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
@@ -72,15 +74,6 @@ class Clip:
         return W, P
 
 
-def slerp(a, b, k):
-    r = Ro.from_matrix(a.T @ b).as_rotvec()
-    return a @ Ro.from_rotvec(r * k).as_matrix()
-
-
-def damp(m, k):
-    return Ro.from_rotvec(Ro.from_matrix(m).as_rotvec() * k).as_matrix()
-
-
 class Pose:
     """R: 부모 기준 회전(몸통·팔·발끝), shift: 골반 이동(px), A: 발목 자리(px, 쉬는 자리에서 옮긴 양), F: 발의 월드 회전, N: 무릎이 접히는 축(왼쪽 = +x), m: 표정
     무릎이 향하는 쪽은 (골반 -> 발목) x N. 향하는 쪽을 바로 적어 두면, 다리를 높이 접어 발목이 그쪽에 올 때 무릎이 뒤로 뒤집힘"""
@@ -102,6 +95,7 @@ class Retarget:
         # 신발 밑창에서 바닥에 닿는 점들 (발목 기준): 뒤꿈치, 발볼, 앞코(발끝 뼈를 따라감)
         a = P('foot.L'); q = lambda d, y=945.0: rig.W3(np.array([54.0, y, d])) - a
         self.sole = (q(885), q(826)); self.tip, self.toe = q(781) - (P('toe.L') - a), P('toe.L') - a
+        self.body = quick.Body(P, SXY_, (outfit.hw_, outfit.fd_, outfit.bd_), outfit.WAIST, outfit.HEM, rig.W3(np.array([0, 226.0, 862.0])), [rig.W3(np.array([z * g, y, d], float)) for g in (1, -1) for z, y, d in ((104, 250, 874), (186, 266, 912))])
 
     # ---------------------------------------------------------------- 프리셋 -> Pose 목록
     def take(self, name, n=None, t0=0.0, t1=None, fps=30, stride=(1, 1, 1), hips=(1, 1, 1), spread=0.0, torso=1.0, head=1.0, arm=1.0, finger=.8, flip=False, loop=True, air=1.0, travel=1.0, pelvis=1.0):
@@ -163,48 +157,10 @@ class Retarget:
             X[n] = self.P(n) + p.shift * SXY_ if n == 'hips' else X[q] + G[q] @ (self.P(n) - self.P(q))
         return G, X
 
-    def pushes(self, G, X):
-        """팔·손의 점들이 치마·몸통·머리 안에 든 깊이가 가장 큰 곳 -> {쪽: (점, 밀 방향, 깊이)}"""
-        out = {}; loc = lambda b, x: G[b].T @ (x - X[b]) + self.P(b)
-        for s, _, sg in SIDES:
-            E, H_ = X['elbow' + s], X['hand' + s]; hd = X['middle1' + s]; tip = hd + G['middle1' + s] @ (self.P('middle3' + s) - self.P('middle1' + s))
-            best = (0, None, None)
-            for x, r in [(E * (1 - u) + H_ * u, q) for u, q in ((.0, 25), (.35, 27), (.7, 27), (1.0, 25))] + [(hd, 19), (tip, 15)]:
-                q = loc('hips', x); y = (np.clip(945 - q[1] / SXY_, 0, 945)); t = (y - outfit.WAIST) / (outfit.HEM - outfit.WAIST)
-                if -.15 < t < 1.12:                          # 치마 (앞치마 프릴까지)
-                    tc = np.clip(t, 0, 1); a, b = (float(outfit.hw_(tc)) + r + 9) * SXY_, (float(outfit.fd_(tc) if q[2] > 0 else outfit.bd_(tc)) + r + 11) * SXY_; e = np.hypot(q[0] / a, q[2] / b)
-                    if e < 1:
-                        n = unit(np.array([q[0] / a ** 2 + sg * 1e-6, 0, q[2] / b ** 2])); d = (1 - e) / max(np.hypot(n[0] / a, n[2] / b), 1e-9)
-                        if d > best[0]: best = (d, x, G['hips'] @ n)
-                q = loc('chest', x); y = 945 - q[1] / SXY_
-                if 372 < y < 510:                            # 가슴과 앞치마 프릴
-                    a, b = (70 + r * .8) * SXY_, (58 + r * .8) * SXY_; e = np.hypot(q[0] / a, q[2] / b)
-                    if e < 1:
-                        n = unit(np.array([q[0] / a ** 2 + sg * 1e-6, 0, max(q[2], .02) / b ** 2])); d = (1 - e) / max(np.hypot(n[0] / a, n[2] / b), 1e-9)
-                        if d > best[0]: best = (d, x, G['chest'] @ n)
-                q = loc('head', x); c = rig.W3(np.array([0, 226.0, 862.0])); v = (q - c) / np.array([1.0, 1.04, .95]); l = np.linalg.norm(v); d = (119 + r) * SXY_ - l
-                if d > best[0]: best = (d, x, G['head'] @ unit(v))
-                c0, c1 = (rig.W3(np.array([z * sg, y_, d_])) for z, y_, d_ in ((104, 250, 874), (186, 266, 912))); u = np.clip((q - c0) @ (c1 - c0) / ((c1 - c0) @ (c1 - c0)), 0, 1); v = q - c0 - (c1 - c0) * u; l = np.linalg.norm(v); d = (20 + r) * SXY_ - l
-                if d > best[0]: best = (d, x, G['head'] @ unit(v + np.array([0, 0, .02])))      # 지느러미 귀
-            if best[1] is not None: out[s] = best
-        return out
-
     def clear(self, ps, loop=True, sigma=1.6, rounds=3):
-        """소매·손이 치마, 몸통, 머리, 귀를 뚫지 않게 어깨에서 돌려 비킴. 돌린 양은 시간으로 부드럽게"""
+        """소매·손이 치마, 몸통, 머리, 귀를 뚫지 않게 어깨에서 돌려 비킴 (장면마다의 계산은 quick.rs 의 clear). 돌린 양은 시간으로 부드럽게"""
         for it in range(rounds):
-            V = {s: np.zeros((len(ps), 3)) for s, _, _ in SIDES}
-            for i, p in enumerate(ps):
-                q = p
-                for _ in range(7):
-                    G, X = self.fk(q); B = self.pushes(G, X)
-                    if not B: break
-                    R = dict(q.R)
-                    for s, (d, x, n) in B.items():
-                        r = x - X['arm' + s]; ax = np.cross(r, n); l = np.linalg.norm(ax)
-                        if l < 1e-6: continue
-                        a = min(d / max(np.linalg.norm(r) * l / np.linalg.norm(r), 1e-6), .25); C = Ro.from_rotvec(ax / l * a).as_matrix(); par = G['shoulder' + s]
-                        R['arm' + s] = par.T @ C @ par @ R['arm' + s]; V[s][i] = Ro.from_matrix(C @ Ro.from_rotvec(V[s][i]).as_matrix()).as_rotvec()
-                    q = Pose(R, q.shift, q.A, q.F, q.N, q.m)
+            V = self.body.clear([[p.R.get(b, I3) for b in quick.CHAIN] for p in ps], np.array([p.shift for p in ps]) * SXY_); V = {s: V[:, i] for i, (s, _, _) in enumerate(SIDES)}
             if max(np.abs(v).max() for v in V.values()) < 1e-3: break
             # 가장 많이 비킨 값을 놓치지 않도록, 앞뒤로 조금 넓혀서 부드럽게
             for s in V:

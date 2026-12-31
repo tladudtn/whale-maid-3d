@@ -13,7 +13,7 @@ from pierce import Checker, crossing, edges
 from pierce_ribbon import Rib
 
 PKL = dict(web='parts', mmd='light', vrm='lite')
-CLIPS = dict(web=dict(flip=1, run=1, walk=3, dance=3, turn=3), mmd=dict(run=2, dance=3, flip=1), vrm=dict(flip=1, run=2, walk=2, sit=2))      # 동작: 몇 장면마다 하나
+CLIPS = dict(web=frames.FAST, mmd=dict(run=2, dance=3, flip=1), vrm=dict(flip=1, run=2, walk=2, sit=2))      # 동작: 몇 장면마다 하나
 # 한계 {동작: (다리가 치마를 뚫은 장면, 꼬리가 치마를 뚫은 장면, 그 깊이 px, 리본이 파고든 깊이 px, 다리가 꼬리 속에 들어간 깊이 px, 치마가 벌어진 각도)}. '*': 나머지 동작
 # 웹은 우리 계산이라 늘 같은 값이 나옴. MMD 는 강체 시뮬레이션이라 시작 시각만 조금 달라도 숫자가 튀므로, 다섯 번 잰 값 가운데 가장 큰 것보다 조금 위. VRChat 판은 VRM 뷰어로 흉내 낸 것
 # 참고로 v5.5 는 웹 백덤블링 7, 2, 60, 43, 1, 74 / 달리기 0, 6, 0, 0, 40, 12, MMD 백덤블링 0, 6, 55, 7, 36, 67 / 달리기 0, 6, 1, 3, 61, 8, VRChat 백덤블링 30, 15, 60, 44, 0 / 달리기 0, 0, 0, 0, 55 / 걷기 0, 0, 0, 0, 41
