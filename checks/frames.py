@@ -3,7 +3,7 @@ frames.take('web'|'mmd'|'vrm', {동작: 몇 장면마다 하나(1 = 1/30초)}, r
 import _path
 import pickle
 import numpy as np
-import rig
+import memo, rig
 
 SEC = dict(idle=4, walk=3, run=2, turn=9, wave=5, dance=17, curtsy=5.6, flip=3.3)      # 웹에서 돌리는 길이(초). 백덤블링은 두 번째 뛰는 데까지
 WEB = """([c, sec, every, warm]) => { const r = window.model.rig, o = []; r.clip = null; r.play(c, 0); r.settle(); r.pose(0); r.solve(0, true);
@@ -39,6 +39,13 @@ def vrm(want, root='.'):
     from vrmview import CLIPS, moves
     n = dict(CLIPS, flip=168, run=184, dance=1028, turn=528, curtsy=336)
     return {c: np.array(F)[::want[c], :, :3] for c, F, _ in moves(rig.Skin(), root + '/build/whale_maid.vrm', [(c, n[c]) for c in want], 2)}
+
+
+def each(fn, X):
+    """장면마다 fn 을 여러 프로세스로 나눠 돌림. 결과와 순서는 [fn(x) for x in X] 와 같음. 물리는 앞 장면에서 이어지므로 못 나누지만, 뚫렸는지 보는 것은 장면마다 따로임"""
+    X = list(X)
+    if memo.hands(len(X) or 1) < 2: return [fn(x) for x in X]
+    with memo.fork(fn, len(X)) as p: return p.map(memo._go, X, chunksize=4)
 
 
 def take(kind, want, root='.'): return dict(web=web, mmd=mmd, vrm=vrm)[kind](want, root)

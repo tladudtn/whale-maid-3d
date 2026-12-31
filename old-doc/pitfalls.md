@@ -94,7 +94,7 @@
 | MMD 를 흉내 낸 화면에서 가끔 물리가 크게 튐 (v5.5 까지) | 정확히 1/30초씩 나아가면 반올림 때문에 한 장면을 건너뛰는 때가 있음 | 장면의 경계에서 1/120초 비켜 세움 (`src/mmdview.py`) | `fast_mmd` |
 | `motion.py` 를 고치고 `./make.sh again` 했는데 동작이 그대로 (v5.5 까지) | 예전 동작 표(`build/tracks.pkl`)를 다시 씀 | `again` 도 동작을 새로 만듦 (`src/build.py`) | `joints` |
 | 저장소를 새로 받은 뒤 MMD, VRM 검사가 이상하게 실패함 | 시험 페이지(`build/mmdjs`, `build/vrmjs`)는 `./setup.sh` 때만 만들어져 옛 것이 남음 | 코드보다 낡았으면 저절로 다시 만듦 (`here.preview`) | `hair_mmd`, `hair_vrm` |
-| 빌드가 말없이 죽음 | 메모리 부족 (8GB 에서 웹·MMD·VRChat 과 크롬을 한꺼번에 돌림) | `make.sh` 가 나눠서 돌림. 손으로 돌릴 때도 무거운 것은 하나씩 | `build/log/` |
+| 빌드가 말없이 죽음 | 메모리 부족 (8GB 에서 웹·MMD·VRChat 과 크롬을 한꺼번에 돌림) | `make.sh` 는 남은 메모리가 7GB 넘을 때만 MMD 와 VRChat 을 함께 돌리고, `memo.hands` 가 메모리에 맞춰 프로세스 수를 줄임. 손으로 돌릴 때도 무거운 것은 하나씩 | `build/log/` |
 | 다른 컴퓨터에서 삼각형 수가 조금 다름 | CPU 마다 소수점 끝자리가 다름 | 정상. 고치지 않음 | `./make.sh check` 에 '실패'가 없으면 됨 |
 
 ## 6. 일하는 방식

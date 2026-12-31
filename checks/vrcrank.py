@@ -2,7 +2,7 @@
 python checks/vrcrank.py [vrm 파일]
 세는 법: 흔들림의 뿌리 뼈마다 VRCPhysBone 하나, 충돌 공마다 VRCPhysBoneCollider 하나. 흔들리는 뼈 = 뿌리와 그 아래 뼈 모두(끝 뼈도).
 충돌 검사 = (뼈 - 뿌리 - 갈라지는 뿌리의 바로 아래 뼈들) x 충돌체. v5.2 를 이렇게 세면 SDK 창에 나온 26 / 95 / 42 / 592 와 똑같음
-등급 표: creators.vrchat.com 의 Performance Ranks. 셈법: kurotu/VRCQuestTools 의 AvatarDynamics.cs (docs/sources.md)"""
+등급 표: creators.vrchat.com 의 Performance Ranks. 셈법: kurotu/VRCQuestTools 의 AvatarDynamics.cs (doc/sources.md)"""
 import _path
 import json, struct, sys
 import numpy as np

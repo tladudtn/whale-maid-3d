@@ -6,6 +6,7 @@ import numpy as np
 
 import glb
 import mats
+import memo
 import rig
 from credit import KO as CREDIT
 
@@ -14,7 +15,7 @@ JS = """([id, warm, n]) => { const r = window.model.rig, soft = r.soft.map((s) =
   for (let i = 0; i < n; i++) { const a = []; for (const k of soft) { q.copy(r.W[r.parent[k]]).invert().multiply(r.W[k]); a.push(q.x, q.y, q.z, q.w); } out.push(a); r.update(1 / 60); r.update(1 / 60); } return [soft, out]; }"""
 
 
-def soft_tracks(TR, K):
+def soft_tracks(TR, names):
     """{이름: (흔들리는 뼈 이름들, 부모 기준 회전 [n, 뼈, 4])}. 한두 바퀴를 먼저 돌려 되풀이가 자리 잡은 뒤의 한 바퀴를 씀"""
     from riglab import RigLab
     L = RigLab(); out = {}
@@ -25,7 +26,7 @@ def soft_tracks(TR, K):
         gap = np.degrees(2 * np.arccos(np.clip(np.abs((q[0] * q[n]).sum(-1)), 0, 1)))
         for i in range(over):                                # 끝에서 처음으로 이어지는 자리를 매끄럽게: 처음 몇 프레임을 다음 바퀴의 값에서 넘어오게
             k = (i + 1) / (over + 1); k = k * k * (3 - 2 * k); a, b = q[n + i], q[i]; b = b * np.where((a * b).sum(-1, keepdims=True) < 0, -1, 1); m = a * (1 - k) + b * k; q[i] = m / np.linalg.norm(m, axis=-1, keepdims=True)
-        out[name] = ([K.bones[i].name for i in ids], q[:n]); print(f'{name:7s} {n}프레임, 한 바퀴 뒤 어긋남 최대 {gap.max():.1f}도')
+        out[name] = ([names[i] for i in ids], q[:n]); print(f'{name:7s} {n}프레임, 한 바퀴 뒤 어긋남 최대 {gap.max():.1f}도')
     L.close(); return out
 
 
@@ -39,6 +40,6 @@ def merge(TR, soft):
 
 
 if __name__ == '__main__':
-    P = pickle.load(open('build/parts.pkl', 'rb')); K = rig.Skin(); D = pickle.load(open('build/tracks.pkl', 'rb')); S = soft_tracks(D['tracks'], K); full = merge(D['tracks'], S)
+    P = pickle.load(open('build/parts.pkl', 'rb')); K = rig.Skin(); D = pickle.load(open('build/tracks.pkl', 'rb')); S = memo.call(soft_tracks, D['tracks'], [b.name for b in K.bones], files=('out/lab.html', 'out/all_q.glb', 'out/page.glb', 'build/page/motion.bin')); full = merge(D['tracks'], S)
     pickle.dump(full, open('build/tracks_full.pkl', 'wb'))
     d, tris = glb.export(P, mats.table(), CREDIT, extras=D['info'], skel=K, clips=full); open('out/whale_maid_v4.glb', 'wb').write(d); print('GLB', round(os.path.getsize('out/whale_maid_v4.glb') / 1e6, 2), 'MB, 움직임', len(full), '개')

@@ -5,6 +5,7 @@ import numpy as np
 import trimesh
 from trimesh.ray.ray_pyembree import RayMeshIntersector
 import rig
+from frames import each
 from geo import *
 from pierce import fringe, crossing, edges, pose_mats
 
@@ -48,7 +49,7 @@ if __name__ == '__main__':
         L = RigLab()
         for clip, sec in (('idle', 8), ('walk', 4), ('run', 3), ('turn', 9), ('wave', 5), ('dance', 17), ('curtsy', 6), ('flip', 3)):
             fr = L.pg.evaluate("""([c, sec]) => { const r = window.model.rig, out = []; r.clip = null; r.play(c, 0); r.settle(); r.pose(0); r.solve(0, true); for (let k = 0; k < 60 * (sec + 1); k++) { r.update(1 / 60); if (k >= 30 && k % 6 === 0) out.push(Array.from(r.data)); } return out; }""", [clip, sec])
-            show(clip, [C.run(np.array(f).reshape(-1, 3, 4)) for f in fr], .1)
+            show(clip, each(lambda f: C.run(np.array(f).reshape(-1, 3, 4)), fr), .1)
         L.close()
     else:
         if mode == 'mmd':
@@ -63,15 +64,15 @@ if __name__ == '__main__':
             from vrmview import moves
             parts = moves(C.K)
         for lab, fr, dt in parts:
-            res = []
-            for r in fr:
-                if mode == 'vrm': res.append(C.run(r)); continue
+            def one(r):
+                if mode == 'vrm': return C.run(r)
                 M = np.tile(np.eye(4), (len(C.K.bones), 1, 1))
                 for i, q in enumerate(C.K.bones):
                     e = r.get(name.get(q.name, ''))
                     if e is not None:
                         m = np.array(e).reshape(4, 4).T; M[i][:3, :3] = m[:3, :3]; M[i][:3, 3] = m[:3, 3] / KM
                     M[i] = M[i] @ np.vstack([AP[i][:3], [0, 0, 0, 1]])
-                res.append(C.run(M))
+                return C.run(M)
+            res = each(one, fr)
             show(lab, res, dt)
     if mode != 'pose': print('뚫린 장면 합계', tot)

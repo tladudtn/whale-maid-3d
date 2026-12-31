@@ -43,7 +43,7 @@ class Fast:
 def main(kind, clips=None, root='.', say=False):
     F = Fast(f'{root}/build/{PKL[kind]}.pkl'); want = {c: CLIPS[kind].get(c, 1) for c in clips} if clips else CLIPS[kind]; bad = []
     for c, X in frames.take(kind, want, root).items():
-        Q = np.array([F.run(M) for M in X]); leg, tail, rib = Q[:, 0] > 0, Q[:, 1] > 0, Q[:, 3] > .8; r = (leg.sum(), tail.sum(), Q[:, 2].max(), Q[:, 3].max(), Q[:, 4].max(), Q[:, 5].max()); L = LIMIT[kind].get(c, LIMIT[kind]['*'])
+        Q = np.array(frames.each(F.run, X)); leg, tail, rib = Q[:, 0] > 0, Q[:, 1] > 0, Q[:, 3] > .8; r = (leg.sum(), tail.sum(), Q[:, 2].max(), Q[:, 3].max(), Q[:, 4].max(), Q[:, 5].max()); L = LIMIT[kind].get(c, LIMIT[kind]['*'])
         print(f'{c:6s} {len(Q):3d}장면  다리가 치마를 뚫음 {r[0]}  꼬리가 치마를 뚫음 {r[1]} ({r[2]:.0f}px)  허리 리본이 파고듦 {rib.sum()} ({r[3]:.0f}px)  다리가 꼬리 속에 {r[4]:.0f}px (평균 {Q[:, 4].mean():.1f})' + (f'  치마 벌어짐 {r[5]:.0f}도' if kind != 'vrm' else ''), flush=True)
         if say: [print(f'   {i * want[c] / 30:.2f}초 다리-치마 {q[0]:.0f} 꼬리-치마 {q[1]:.0f} ({q[2]:.0f}px) 리본 {q[3]:.1f}px 다리-꼬리 {q[4]:.0f}px 벌어짐 {q[5]:.0f}도') for i, q in enumerate(Q) if leg[i] or tail[i] or rib[i] or q[4] > 5]
         bad += [f'{c} {n} {v:.0f} (한계 {l})' for n, v, l in zip(('다리-치마 장면', '꼬리-치마 장면', '꼬리 깊이', '리본 깊이', '다리-꼬리 깊이', '벌어짐'), r, L) if v > l]

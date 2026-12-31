@@ -1,4 +1,5 @@
 """MMD(PMX 2.0) 저장기: 표준 뼈 이름, 다리 IK, 비틀림 뼈, 표정, 물리(머리카락·치마·꼬리·허리 리본)"""
+import functools
 import io
 import expr
 import os
@@ -95,7 +96,7 @@ def bone_table(K, M):
     # 꼬리의 뿌리. 보통은 하반신과 똑같이 움직이고, 함께 든 동작 파일만 열쇠를 넣어 뒤로 찬 다리를 옆으로 비킴 (motion.aside)
     add('尻尾元', 'tail base', '下半身', at('tail1'), tail='尻尾1')
     chain([f'tail{i + 1}' for i in range(6)], lambda i: f'尻尾{i + 1}', lambda i: f'tail{i + 1}', '尻尾元')
-    # 허리 리본: 매듭은 벨트가 휘는 만큼만 가슴을 따라 돌고(회전 부여), 고리는 통째로, 늘어진 꼬리는 세 마디로 움직임
+    # 허리 리본: 매듭은 벨트에 붙어 함께 돌고, 고리는 통째로, 늘어진 꼬리는 세 마디로 움직임
     add('腰リボン', 'waist ribbon', '上半身', at('bow0'), tail=at('bow0', True) - at('bow0'), src='bow0', soft=True, give=('上半身2', round(rig.BOW_TIE, 4)))
     for s, j, e in side:
         chain([f'bow{i + 1}{s}' for i in range(3)], lambda i: f'{j}腰リボン{i + 1}', lambda i: f'waist ribbon{i + 1}{e}', '腰リボン')
@@ -370,6 +371,10 @@ class Out:
         self.pack(f'{len(v)}f', *[float(x) for x in v])
 
 
+_table = functools.cache(mats.table)
+_PNG = {}                                                    # 처짐을 맞추느라(sagfit) 여러 번 저장할 때 큰 그림을 다시 압축하지 않음. {묶음: (그림, PNG)}
+
+
 def write(C, img, credit, comment):
     """C, img: atlas.build 결과 -> (pmx bytes, {경로: 파일})"""
     K = rig.Skin(); M = rig.pose(K, rig.arm_pose(K, DOWN))
@@ -378,7 +383,7 @@ def write(C, img, credit, comment):
     src = {b['src']: i for i, b in enumerate(B_) if b['src']}
     src['root'] = idx['全ての親']
     tw = {b['twist'][0]: (i, b['twist']) for i, b in enumerate(B_) if b.get('twist')}
-    MT = mats.table()
+    MT = _table()
     # 재질별로 모음
     slots = {}
     for c in C:
@@ -425,8 +430,12 @@ def write(C, img, credit, comment):
 
     def texture(path, data):
         if path not in tex:
-            tex.append(path); files[path.replace('\\', '/')] = data
+            tex.append(path); files[path.replace('\\', '/')] = data() if callable(data) else data      # 큰 그림은 처음 한 번만 PNG 로 (재질 34개가 다섯 장을 나눠 씀)
         return tex.index(path)
+
+    def sheet_png(g):
+        if g not in _PNG or _PNG[g][0] is not img[g][0]: _PNG[g] = img[g][0], png(img[g][0])
+        return _PNG[g][1]
 
     def png(a):
         b = io.BytesIO(); Image.fromarray(a).save(b, 'PNG'); return b.getvalue()
@@ -436,7 +445,7 @@ def write(C, img, credit, comment):
     for key, cnt in zip(keys, mat_n):
         pid, kind, lining = ORDER[key[0]], key[1], key[2]
         c = slots[key][0]
-        ti = texture(f'tex\\{c.group}.png', png(img[c.group][0]))
+        ti = texture(f'tex\\{c.group}.png', lambda: sheet_png(c.group))
         jp, en = JP[pid]
         many = len({k[1] for k in keys if k[0] == key[0] and not k[2]}) > 1
         if lining:
@@ -581,8 +590,8 @@ def vmd(frames, morphs, name='クジラメイド'):
     return bytes(b)
 
 
-if __name__ == '__main__':
-    C, I = pickle.load(open(sys.argv[1], 'rb'))
+def save(C, I):
+    """build/pmx 에 저장"""
     import credit
     d, files, info = write(C, I, '', (credit.PMX_JP, credit.PMX_EN))
     os.makedirs('build/pmx/tex', exist_ok=True); os.makedirs('build/pmx/toon', exist_ok=True)
@@ -590,3 +599,7 @@ if __name__ == '__main__':
     for k, x in files.items():
         open('build/pmx/' + k, 'wb').write(x)
     pickle.dump(info, open('build/pmx_info.pkl', 'wb'))
+
+
+if __name__ == '__main__':
+    save(*pickle.load(open(sys.argv[1], 'rb')))

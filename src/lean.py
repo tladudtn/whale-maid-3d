@@ -4,7 +4,7 @@ VRM Converter for VRChat 는 흔들림의 '뿌리 뼈'마다 VRCPhysBone 하나,
 - 여러 사슬을 공통 부모(뿌리) 아래로 모아 뿌리 하나만 적음. 갈라지는 뿌리는 PhysBone 이 움직이지 않음 (Multi Child Type: Ignore)
 - 뿌리는 첫 사슬의 첫 뼈와 **같은 자리**에 둠. VRM 을 읽는 다른 프로그램은 뿌리도 흔들려 하는데, 길이가 0 이면 가만히 있음
 - 사슬마다 '도는 뼈 둘 + 끝 뼈'. 끝 뼈(_end)가 없으면 PhysBone 의 마지막 뼈가 움직이지 않음
-등급 세는 법과 한계는 checks/vrcrank.py, 설명은 docs/physics.md"""
+등급 세는 법과 한계는 checks/vrcrank.py, 설명은 doc/physics.md"""
 import numpy as np
 
 import outfit

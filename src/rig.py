@@ -135,7 +135,7 @@ def front_wall(P, K, step=10.0, nx=13, ys=(336.0, 456.0)):
 
 ARM_R = lambda t: np.interp(t, [0, .3, .5, .72, 1.03], [19.6, 18.2, 17.5, 16.4, 14.4])     # 팔 굵기 (반지름 px)
 FINGERS = body.FINGERS
-BOW_TIE = float(S_(514, 462, 500))                           # 매듭이 붙은 자리(뒤 가운데, y 500)의 벨트가 가슴뼈를 따르는 몫. 나머지는 등뼈
+BOW_TIE = 0.0                                               # 매듭이 가슴 회전을 따르는 몫. 벨트가 허리 뼈에만 붙어 있으므로 매듭도 돌지 않음
 
 
 def ribbon_lay(K):
@@ -183,9 +183,11 @@ class Skin:
     def new(self, n):
         return np.zeros((n, len(self.bones)))
 
+    TURN_Y = (470, 400)                                      # 허리에서 가슴으로 넘어가는 높이(px). 벨트(455~502) 위에 둠: 벨트는 허리 뼈에만 붙은 단단한 띠라, 그 높이의 몸과 옷도 허리를 따라야 벌어지거나 뚫지 않음
+
     def torso(self, W, y, k=1.0, neck=True):
         """등뼈를 따라 위아래로 섞음"""
-        a1, a2 = S_(594, 548, y), S_(514, 462, y)
+        a1, a2 = S_(594, 548, y), S_(*self.TURN_Y, y)
         a3, a4 = (S_(366, 349, y), S_(334, 317, y)) if neck else (0 * y, 0 * y)
         for nm, w in (('hips', 1 - a1), ('spine', a1 * (1 - a2)), ('chest', a2 * (1 - a3)), ('neck', a3 * (1 - a4)), ('head', a4)):
             W[:, self.id[nm]] += w * k
@@ -473,9 +475,12 @@ class Skin:
                 i = np.where(top)[0]; k = S_(452, 436, y[i])[:, None]
                 W[i] = W[i] * (1 - k) + self.copy_from(m.v[i], None, 0, self.under) * k      # 소매가 아니라 몸판을 따라감: 팔을 움직여도 끈은 어깨에 붙어 있음
                 W = self.soften(m, W, top & (np.abs(x) > 40), 9.0); self.frill(m, W)
+            for i in bits(m, np.ones(n, bool)):              # 벨트와 단추: 단단한 것은 조각 하나에 같은 무게만 줌 (점마다 다르면 몸을 비틀 때 천처럼 늘어남). 벨트와 금단추는 허리 뼈, 가슴판 단추는 붙은 자리의 천
+                if of('corset', 'gold')[i].any(): W[i] = 0; W[i, I['spine']] = 1
+                elif of('shoe')[i].any(): W[i] = W[i].mean(0)
             rb = of('ribbon')
             if rb.any():                                     # 허리 리본: 조각마다 제 뼈만 따름. 치마 천의 무게를 섞으면 치마가 펄럭일 때 천처럼 늘어나고 찌그러지므로 섞지 않음
-                for i in bow_bits(m, rb):
+                for i in bits(m, rb):
                     sd = '.L' if x[i].mean() > 0 else '.R'; W[i] = 0
                     if y[i].max() > 600:                     # 늘어진 꼬리: 세 마디
                         c = outfit.tail_mid(1 if sd == '.L' else -1, np.linspace(0, 1, 100)); f = cKDTree(c).query(np.stack([x[i], y[i], d[i]], 1))[1] / 99
@@ -520,8 +525,8 @@ def piece(m, *names):
     j = [L['I'].reshape(-1) for L in getattr(m, 'lat', None) or [] if L['name'] in names]; return np.unique(np.concatenate(j)) if j else np.zeros(0, int)
 
 
-def bow_bits(m, on):
-    """허리 리본(점 on)을 이루는 닫힌 조각마다의 점 번호: 고리 둘, 매듭, 속 매듭, 늘어진 꼬리 둘"""
+def bits(m, on):
+    """점 on 을 이루는 닫힌 조각마다의 점 번호. 허리 리본이면 고리 둘, 매듭, 속 매듭, 늘어진 꼬리 둘"""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
     w = np.unique(np.round(m.v * 20000).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1); t = m.tri(); q = w[t[on[t].all(1)]]; n = len(w)

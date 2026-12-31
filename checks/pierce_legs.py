@@ -7,6 +7,7 @@ import numpy as np
 import trimesh
 from trimesh.ray.ray_pyembree import RayMeshIntersector
 import rig
+from frames import each
 from geo import *
 
 AX = (NECK_D - 850) * rig.SXY                                # 치마 축의 깊이
@@ -41,7 +42,7 @@ if __name__ == '__main__':
     from vrmview import moves
     C = Skirt(*sys.argv[1:2]); tot = [0, 0]; n = 0
     for clip, F, dt in moves(C.K, *sys.argv[2:3]):
-        Q = [C.run(M) for M in F]; n += len(F)
+        Q = each(C.run, F); n += len(F)
         for k, nm in enumerate(('다리가 치마 밖으로', '안감이 겉감 밖으로')):
             c = np.array([(q[k] > .5).sum() for q in Q]); m = np.array([q[k].max() for q in Q]); tot[k] += int((c > 0).sum())
             if c.any(): print(f'{clip:6s} {nm}: 장면 {len(F)} 가운데 {(c > 0).sum()}  가장 많은 점 {c.max()}  가장 깊은 곳 {m.max():.1f}px ({m.argmax() * dt:.1f}초)')

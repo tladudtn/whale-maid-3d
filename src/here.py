@@ -39,7 +39,8 @@ def compiled(src, cc, *flags):
     """C, C++ 코드를 build/ 에 컴파일해 둠 (소스가 바뀌었을 때만 다시). -> .so 경로"""
     so = 'build/' + os.path.splitext(os.path.basename(src))[0] + '.so'
     if not os.path.exists(so) or os.path.getmtime(so) < os.path.getmtime(src):
-        subprocess.run([cc, '-O3', '-march=native', '-shared', '-fPIC', '-w', *flags, '-o', so, src, '-lm'], check=True)
+        tmp = f'{so}.{os.getpid()}'                          # 여러 프로세스가 동시에 컴파일해도 반쯤 쓰인 파일을 읽지 않게, 다 만든 뒤 한 번에 바꿔 넣음
+        subprocess.run([cc, '-O3', '-march=native', '-shared', '-fPIC', '-w', *flags, '-o', tmp, src, '-lm'], check=True); os.replace(tmp, so)
     return os.path.abspath(so)
 
 

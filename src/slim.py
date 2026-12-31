@@ -2,6 +2,7 @@
 남은 점은 모두 원래 점 그대로라서 그림 좌표, 색, 법선, 뼈 무게, 표정 변형이 바뀌지 않음"""
 import heapq
 import here
+import memo
 import numpy as np
 
 Q = 20000
@@ -237,54 +238,78 @@ def skin(P):
     return np.concatenate(V), np.concatenate(F), np.concatenate(O)
 
 
-def poke(A, B, V0=None, V1=None, up=.03):
+UP = .03                                                    # 면에서 이만큼 띄운 자리에서 안쪽으로 광선을 쏘아 봄 (단위)
+
+
+def top(va, FA, OA):
+    """정밀 모델의 한 자세에서 맨 위에 보이는 면들(표본은 면의 한가운데)과, 그 바로 밑 6px 안의 다른 면까지의 거리 -> 면 번호, 열쇠(표본 번호 * 파츠 수 + 파츠), 거리. 줄인 모델과 상관없어 웹과 MMD 가 함께 씀"""
+    import trimesh
+    from trimesh.ray.ray_pyembree import RayMeshIntersector
+    K = OA.max() + 1; RA = RayMeshIntersector(trimesh.Trimesh(va, FA, process=False)); p, fn, l = mid(va, FA); i = np.nonzero((l > 1e-9) & ~RA.intersects_any(p + fn * 2e-4, fn))[0]; i = i[RA.intersects_first(p[i] + fn[i] * UP, -fn[i]) == i]      # 위가 비어 있는 자리만
+    loc, ri, ti = RA.intersects_location(p[i] - fn[i] * 1e-4, -fn[i], multiple_hits=True); s = np.linalg.norm(loc - p[i][ri], axis=1); k = s < .06; key, at = np.unique(ri[k] * K + OA[ti[k]], return_inverse=True); g = np.full(len(key), 9.0); np.minimum.at(g, at, s[k]); return i, key, g
+
+
+def mid(v, F):
+    """면마다 (한가운데, 법선, 넓이의 두 배)"""
+    t = v[F]; n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); l = np.linalg.norm(n, axis=1); return t.mean(1), n / np.maximum(l, 1e-12)[:, None], l
+
+
+def poke(A, B, V0=None, V1=None, up=UP, seen=None):
     """줄이기 전(A)에는 맨 위에 보이던 자리인데, 줄인 뒤(B)에는 그 위로 다른 천이나 제 뒷면이 비집고 나온 곳. V0, V1: 다른 자세의 점 (없으면 기본 자세)
+    seen: 정밀 모델에서 맨 위에 보이는 면 번호 (top 이 준 것. 없으면 여기서 찾음)
     -> 보이던 쪽의 파츠와 자리, 비집고 나온 쪽의 파츠와 자리, 두 쪽이 저마다 지켜야 할 거리 (더하면 원래 두 면 사이의 0.8)"""
     import trimesh
     from trimesh.ray.ray_pyembree import RayMeshIntersector
-    a, FA, OA = skin(A); b, FB, OB = skin(B); a, b = (a if V0 is None else V0), (b if V1 is None else V1); RA, RB = (RayMeshIntersector(trimesh.Trimesh(v, f, process=False)) for v, f in ((a, FA), (b, FB)))
-    t = a[FA]; n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); l = np.linalg.norm(n, axis=1); n = n / np.maximum(l, 1e-12)[:, None]; p = t.mean(1); NB = np.cross(b[FB[:, 1]] - b[FB[:, 0]], b[FB[:, 2]] - b[FB[:, 0]])      # 표본: 원래 면의 한가운데
-    i = np.nonzero((l > 1e-9) & ~RA.intersects_any(p + n * 2e-4, n))[0]; i = i[RA.intersects_first(p[i] + n[i] * up, -n[i]) == i]; o, d = p[i] + n[i] * up, -n[i]          # 위가 비어 있는 자리만
+    a, FA, OA = skin(A); b, FB, OB = skin(B); a, b = (a if V0 is None else V0), (b if V1 is None else V1); ray = lambda v, f: RayMeshIntersector(trimesh.Trimesh(v, f, process=False)); RB = ray(b, FB)
+    p, n, l = mid(a, FA); NB = np.cross(b[FB[:, 1]] - b[FB[:, 0]], b[FB[:, 2]] - b[FB[:, 0]])      # 표본: 원래 면의 한가운데
+    i = top(a, FA, OA)[0] if seen is None else seen; o, d = p[i] + n[i] * up, -n[i]          # 위가 비어 있는 자리만
     f = RB.intersects_first(o, d); c = np.nonzero((f >= 0) & ~((OB[f] == OA[i]) & ((NB[f] * d).sum(1) < 0)))[0]
     if not len(c): return np.zeros(0, int), np.zeros((0, 3)), np.zeros(0, int), np.zeros((0, 3)), np.zeros((0, 2))
     loc, ri, ti = RB.intersects_location(o[c], d[c], multiple_hits=True); s = np.linalg.norm(loc - o[c][ri], axis=1); own = (OB[ti] == OA[i[c]][ri]) & ((NB[ti] * d[c][ri]).sum(1) < 0) & (s < up * 2)
     first = np.full(len(c), 9.0); np.minimum.at(first, ri[own], s[own]); h = np.full(len(c), 9.0); np.minimum.at(h, ri, s); w = (first < 8) & (first - h > 1.5e-4)
-    loc, ri, ti = RA.intersects_location(p[i[c]] + d[c] * 1e-4, d[c], multiple_hits=True); s = np.linalg.norm(loc - p[i[c]][ri], axis=1); same = OA[ti] == OB[f[c]][ri]; g = np.full(len(c), 9.0); np.minimum.at(g, ri[same], s[same]); w &= (g > .003) & (g < .06)      # 원래 바로 밑에 있던 면이 올라온 것만 (맞닿아 만나는 금과, 옆 가장자리가 조금 옮겨 앉은 것은 뺌)
+    loc, ri, ti = ray(a, FA).intersects_location(p[i[c]] + d[c] * 1e-4, d[c], multiple_hits=True); s = np.linalg.norm(loc - p[i[c]][ri], axis=1); same = OA[ti] == OB[f[c]][ri]; g = np.full(len(c), 9.0); np.minimum.at(g, ri[same], s[same]); w &= (g > .003) & (g < .06)      # 원래 바로 밑에 있던 면이 올라온 것만 (맞닿아 만나는 금과, 옆 가장자리가 조금 옮겨 앉은 것은 뺌)
     q = c[w]; mine, his = np.abs(up - first[w]), np.abs(up - h[w] + g[w]); k = .8 * g[w] / np.maximum(mine + his, 1e-9); return OA[i[q]], p[i[q]], OB[f[q]], p[i[q]] + d[q] * g[w][:, None], np.c_[mine * k, his * k]
 
 
-def nudge(A, B, ids, poses, cap, rounds=14, margin=.0012, say=False):
-    """줄인 뒤 다른 천이 비집고 나온 자리를, 면을 늘리지 않고 점을 조금 옮겨서 없앰: 위에 있어야 할 면의 점은 바깥으로, 비집고 나온 면의 점은 안으로. 자세마다 되풀이. cap: 한 점이 옮겨질 수 있는 거리(단위), margin: 띄울 거리"""
+def nudge(B, ids, poses, cap, VA, FA, OA, T, rounds=14, margin=.0012, say=False):
+    """줄인 뒤 다른 천이 비집고 나온 자리를, 면을 늘리지 않고 점을 조금 옮겨서 없앰: 위에 있어야 할 면의 점은 바깥으로, 비집고 나온 면의 점은 안으로. 자세마다 되풀이. cap: 한 점이 옮겨질 수 있는 거리(단위), margin: 띄울 거리
+    VA, FA, OA, T: 정밀 모델의 자세마다의 점, 면, 면의 파츠, top 의 결과. 자세 하나하나는 서로 상관없으므로 여러 프로세스로 나눠 계산하고, 옮길 양은 자세의 차례대로 모음 (차례가 바뀌면 결과가 달라짐)"""
     import rig, trimesh
     from geo import normals, unit
     from trimesh.ray.ray_pyembree import RayMeshIntersector
-    a0, FA, OA = skin(A); b0, FB, OB = skin(B); at = np.cumsum([0] + [len(m.v) for m in B]); fixed = np.array([i in FACE for i in ids]); N = np.concatenate([m.nrm if m.nrm is not None else normals(m) for m in B]); w = np.unique(np.round(b0 * Q).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1); cnt = np.bincount(w)
+    b0, FB, OB = skin(B); at = np.cumsum([0] + [len(m.v) for m in B]); fixed = np.array([i in FACE for i in ids]); N = np.concatenate([m.nrm if m.nrm is not None else normals(m) for m in B]); w = np.unique(np.round(b0 * Q).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1); cnt = np.bincount(w)
     # 얇은 천: 마주 보는 겹의 점도 함께 옮김
     mates_ = np.full(len(b0), -1); [mates_.__setitem__(slice(at[k], at[k + 1]), np.where(m.pal >= 0, m.pal + at[k], -1)) for k, m in enumerate(B) if getattr(m, 'pal', None) is not None]
     thick = np.zeros(len(b0)); k = np.nonzero(mates_ >= 0)[0]; g = b0[k] - b0[mates_[k]]; l = np.linalg.norm(g, axis=1); k, g, l = k[l > 1e-4], g[l > 1e-4], l[l > 1e-4]; ok = (g * N[k]).sum(1) > .2 * l; k, g, l = k[ok], g[ok], l[ok]
     N = N.copy(); N[k] = g / l[:, None]; thick[k] = l        # 얇은 천은 두께 방향으로만 밈 (가장자리 점의 법선은 옆을 향해, 그대로 밀면 윤곽이 들쭉날쭉해짐). thick: 처음 두께
     tris = [None] + [q for q in poses]; b = b0.copy(); hist = []; hand, sleeve, finger = limbs(B); alone = lambda i, j: (hand[FB[i, 0]] & ~sleeve[FB[j, 0]]) | (hand[FB[j, 0]] & ~sleeve[FB[i, 0]])      # 손과 소매 아닌 것의 짝. 손가락끼리도 뺌: 시험 자세에서 손가락이 서로 파고들 때 손가락 사이의 점이 밀림. 소매와의 짝에서도 손가락(finger)은 그대로 두고 소매만 밂. 손목과 손등은 프릴에 가려지므로 소매와 반씩 옮김 (소매만 다 밀면 프릴의 두 겹이 뒤집힘)
-    ray = lambda v, f: RayMeshIntersector(trimesh.Trimesh(v, f, process=False)); tops = {}; K = len(A)
+    ray = lambda v, f: RayMeshIntersector(trimesh.Trimesh(v, f, process=False)); K = len(B)
+    def ready(z):
+        i, key, g = T[z]; p, fn, _ = mid(VA[z], FA); M_ = tris[z]; return OA[i], p[i] + fn[i] * UP, -fn[i], key, g, N if M_ is None else np.concatenate([rig.deform_n(N[at[k]:at[k + 1]], m.bi, m.bw, M_) for k, m in enumerate(B)])
+    R = [ready(z) for z in range(len(tris))]                 # 자세마다 한 번만
+
+    def one(a):
+        """자세 하나에서 -> 비집고 나온 표본의 수, [(면의 세 점, 옮길 양)] 위에 있어야 할 면과 비집고 나온 면"""
+        z, b = a; M_ = tris[z]; vb = b if M_ is None else np.concatenate([rig.deform(b[at[k]:at[k + 1]], m.bi, m.bw, M_) for k, m in enumerate(B)]); out = []
+        own, o, d, key, g, nb = R[z]; RB = ray(vb, FB); NB = np.cross(vb[FB[:, 1]] - vb[FB[:, 0]], vb[FB[:, 2]] - vb[FB[:, 0]]); f = RB.intersects_first(o, d); c = np.nonzero((f >= 0) & ~((OB[f] == own) & ((NB[f] * d).sum(1) < 0)))[0]
+        if not len(c): return 0, out
+        loc, ri, ti = RB.intersects_location(o[c], d[c], multiple_hits=True); s = np.linalg.norm(loc - o[c][ri], axis=1); mine = (OB[ti] == own[c][ri]) & ((NB[ti] * d[c][ri]).sum(1) < 0) & (s < UP * 2); od = np.lexsort((s, ri))
+        fm = np.full(len(c), -1); sm = np.full(len(c), 9.0); fh = np.full(len(c), -1); sh = np.full(len(c), 9.0)
+        for j in od[::-1]: fh[ri[j]], sh[ri[j]] = j, s[j]
+        for j in od[::-1]:
+            if mine[j]: fm[ri[j]], sm[ri[j]] = j, s[j]
+        y = c * K + OB[ti[np.maximum(fh, 0)]]; j = np.minimum(np.searchsorted(key, y), len(key) - 1); gap = np.where(key[j] == y, g[j], 9.0) if len(key) else np.full(len(c), 9.0); q = np.nonzero((fm >= 0) & (sm < 8) & (sm - sh > 1.5e-4) & (gap > .003) & (gap < .06) & ~alone(ti[np.maximum(fm, 0)], ti[np.maximum(fh, 0)]))[0]      # 원래 바로 밑에 있던 면이 올라온 것만. 손은 소매 말고는 어떤 천 속에도 있지 않으므로, 어떤 자세에서 치마에 닿았다고 손가락을 밀면 안 됨
+        for (j, sg) in ((fm, 1.0), (fh, -1.0)):
+            e = j[q]; F3 = FB[ti[e]]; P = loc[e]; u = ti[(fh if sg > 0 else fm)[q]]; ok = ~fixed[OB[ti[e]]] & ~finger[F3[:, 0]]; oth = fixed[OB[u]] | finger[FB[u, 0]]; amt = (sm[q] - sh[q] + margin) * np.where(oth, 1.0, .5) * ok
+            bc = bary(P, vb[F3[:, 0]], vb[F3[:, 1]], vb[F3[:, 2]]); al = -(nb[F3] * d[c[q]][:, None]).sum(2); bc = bc * (np.abs(al) > .25); den = (bc ** 2 * np.abs(al)).sum(1); mv = np.where(den[:, None] > 1e-6, bc / np.maximum(den, 1e-6)[:, None], 0) * (amt * sg)[:, None] * np.sign(al)
+            out.append((F3, np.clip(mv, -.012, .012)))
+        return len(q), out
+    pool = memo.fork(one, len(tris)) if here.JOBS > 1 else None
     for it in range(rounds):
-        D = np.zeros(len(b)); n = 0
-        for z, M_ in enumerate(tris):
-            va = a0 if M_ is None else np.concatenate([rig.deform(m.v, m.bi, m.bw, M_) for m in A]); vb, nb = (b, N) if M_ is None else (np.concatenate([rig.deform(b[at[k]:at[k + 1]], m.bi, m.bw, M_) for k, m in enumerate(B)]), np.concatenate([rig.deform_n(N[at[k]:at[k + 1]], m.bi, m.bw, M_) for k, m in enumerate(B)]))
-            up = .03
-            if z not in tops:                                # 정밀 모델에서 맨 위에 보이는 표본과, 그 바로 밑의 다른 면까지의 거리 (자세마다 한 번만)
-                RA = ray(va, FA); t = va[FA]; fn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); l = np.linalg.norm(fn, axis=1); fn = fn / np.maximum(l, 1e-12)[:, None]; p = t.mean(1); i = np.nonzero((l > 1e-9) & ~RA.intersects_any(p + fn * 2e-4, fn))[0]; i = i[RA.intersects_first(p[i] + fn[i] * up, -fn[i]) == i]
-                loc, ri, ti = RA.intersects_location(p[i] - fn[i] * 1e-4, -fn[i], multiple_hits=True); s = np.linalg.norm(loc - p[i][ri], axis=1); k = s < .06; key, at_ = np.unique(ri[k] * K + OA[ti[k]], return_inverse=True); g = np.full(len(key), 9.0); np.minimum.at(g, at_, s[k]); tops[z] = (OA[i], p[i] + fn[i] * up, -fn[i], key, g)      # 표본마다 6px 안의 다른 면: (파츠, 거리)
-            own, o, d, key, g = tops[z]; RB = ray(vb, FB); NB = np.cross(vb[FB[:, 1]] - vb[FB[:, 0]], vb[FB[:, 2]] - vb[FB[:, 0]]); f = RB.intersects_first(o, d); c = np.nonzero((f >= 0) & ~((OB[f] == own) & ((NB[f] * d).sum(1) < 0)))[0]
-            if not len(c): continue
-            loc, ri, ti = RB.intersects_location(o[c], d[c], multiple_hits=True); s = np.linalg.norm(loc - o[c][ri], axis=1); mine = (OB[ti] == own[c][ri]) & ((NB[ti] * d[c][ri]).sum(1) < 0) & (s < up * 2); od = np.lexsort((s, ri))
-            fm = np.full(len(c), -1); sm = np.full(len(c), 9.0); fh = np.full(len(c), -1); sh = np.full(len(c), 9.0)
-            for j in od[::-1]: fh[ri[j]], sh[ri[j]] = j, s[j]
-            for j in od[::-1]:
-                if mine[j]: fm[ri[j]], sm[ri[j]] = j, s[j]
-            y = c * K + OB[ti[np.maximum(fh, 0)]]; j = np.minimum(np.searchsorted(key, y), len(key) - 1); gap = np.where(key[j] == y, g[j], 9.0) if len(key) else np.full(len(c), 9.0); q = np.nonzero((fm >= 0) & (sm < 8) & (sm - sh > 1.5e-4) & (gap > .003) & (gap < .06) & ~alone(ti[np.maximum(fm, 0)], ti[np.maximum(fh, 0)]))[0]; n += len(q)      # 원래 바로 밑에 있던 면이 올라온 것만. 손은 소매 말고는 어떤 천 속에도 있지 않으므로, 어떤 자세에서 치마에 닿았다고 손가락을 밀면 안 됨
-            for (j, sg) in ((fm, 1.0), (fh, -1.0)):
-                e = j[q]; T = FB[ti[e]]; P = loc[e]; u = ti[(fh if sg > 0 else fm)[q]]; ok = ~fixed[OB[ti[e]]] & ~finger[T[:, 0]]; oth = fixed[OB[u]] | finger[FB[u, 0]]; amt = (sm[q] - sh[q] + margin) * np.where(oth, 1.0, .5) * ok
-                bc = bary(P, vb[T[:, 0]], vb[T[:, 1]], vb[T[:, 2]]); al = -(nb[T] * d[c[q]][:, None]).sum(2); bc = bc * (np.abs(al) > .25); den = (bc ** 2 * np.abs(al)).sum(1); mv = np.where(den[:, None] > 1e-6, bc / np.maximum(den, 1e-6)[:, None], 0) * (amt * sg)[:, None] * np.sign(al)
-                mv = np.clip(mv, -.012, .012); r = np.abs(mv) > np.abs(D[T]); [np.put(D, T[r[:, k], k], mv[r[:, k], k]) for k in range(3)]
+        D = np.zeros(len(b)); n = 0; todo = [(z, b) for z in range(len(tris))]
+        for k_, out in (pool.imap(memo._go, todo) if pool else map(one, todo)):
+            n += k_
+            for F3, mv in out: r = np.abs(mv) > np.abs(D[F3]); [np.put(D, F3[r[:, k], k], mv[r[:, k], k]) for k in range(3)]
         hist.append(n)
         if say: print('   밀기', it, n, flush=True)
         if n <= 5: break
@@ -292,8 +317,26 @@ def nudge(A, B, ids, poses, cap, rounds=14, margin=.0012, say=False):
         L = np.linalg.norm(V, axis=1); o = np.lexsort((L, w)); last = np.r_[np.nonzero(np.diff(w[o]))[0], len(o) - 1]; V = V[o[last]][w]      # 같은 자리의 점은 함께
         x = b + V - b0; L = np.linalg.norm(x, axis=1); b = b0 + x * np.minimum(1, np.where(finger, 0, cap) / np.maximum(L, 1e-9))[:, None]
         i = np.nonzero(k)[0]; j = mates_[i]; g = thick[i] * .6 - ((b[i] - b[j]) * N[i]).sum(1); f = (thick[i] > 0) & (g > 0); b[i[f]] += N[i[f]] * (g[f] * .5)[:, None]      # 두께가 6할 아래로 눌리면 두 겹을 다시 벌림 (앞뒤 면이 뒤집히지 않게)
+    if pool: pool.terminate()
     for k, m in enumerate(B): m.v = b[at[k]:at[k + 1]].copy()
     return hist
+
+
+def strip(m):
+    """nudge 가 정밀 모델에서 보는 것만: 점, 면, 뼈 무게"""
+    from geo import Mesh
+    r = Mesh(m.v, None, m.tri()); r.bi, r.bw = m.bi, m.bw; return r
+
+
+def sight(A, poses):
+    """정밀 모델의 기본 자세와 자세마다 -> 점들, 면, 면의 파츠, 보이는 자리(top)"""
+    import rig
+    a, FA, OA = skin(A); VA = [a] + [np.concatenate([rig.deform(m.v, m.bi, m.bw, M_) for m in A]) for M_ in poses]; return VA, FA, OA, memo.many([(top, (v, FA, OA)) for v in VA])
+
+
+def _push(A, B, ids, poses, cap):
+    """nudge 를 저장해 두고 쓸 수 있게 -> 옮긴 점들, 기록"""
+    h = nudge(B, ids, poses, cap, *sight(A, poses)); return [m.v for m in B], h
 
 
 def limbs(B):
@@ -341,62 +384,85 @@ def _one(a):
     return r, st
 
 
+def _job(a, po):
+    """_one 을 저장해 두고 쓸 수 있게 (시험 자세까지 넘겨받음)"""
+    _set(po); return _one(a)
+
+
 def _set(po):
     global _PO
     _PO = po
 
 
-def all(P, level, M, poses='data/slim_pose.npy', rounds=4, say=False, pairs=('vrc',), few=12):
+def all(P, level, M, poses='data/slim_pose.npy', rounds=4, say=False, pairs=('vrc',), few=12, draft=False):
     """모든 파츠를 줄임. 줄이고 나서 기본 자세, 시험 자세, 표정마다 비집고 나온 자리를 찾아 점을 조금 밀어 없애고(nudge), 그래도 남은 자리는 그 둘레만 조여 다시 줄이기를 되풀이.
-    mmd, vrc 는 무늬·색·그늘을 정밀 모델에서 그림으로 구우므로(atlas.fine) 얼굴 말고는 그 오차를 보지 않음 (mmd 의 외곽선 굵기는 점마다 담김)"""
-    import multiprocessing as mp
-    import rig
-    from scipy.spatial import cKDTree
-    PO = np.load(poses).astype(float); A = [m for p in P for m in p['meshes']]; ids = [p['id'] for p in P for m in p['meshes']]; S = [looseness(m, i, level) for m, i in zip(A, ids)]; N = [np.ones(len(m.v)) for m in A]; engine()
-    px = LEVEL[level]['pos'] / 100; ps = px * LEVEL[level]['pose']; KD = [cKDTree(m.v) for m in A]; B, st = [None] * len(A), [None] * len(A); todo = range(len(A)); free = {} if level == 'web' else dict(uv=1e3, col=1e3, ao=1e3, **({} if level == 'mmd' else dict(line=1e3))); over = [{} if i in FACE else dict(free, pair=i in CLOTH and level in pairs) for i in ids]; cat = lambda f, L: np.concatenate([f(m) for m in L]); fc = [k for k, i in enumerate(ids) if i in FACE]; names = sorted({n for k in fc for n in A[k].morph}); hist = []
-    at = {m.name: k for k, m in enumerate(A)}; twin = {k: at[m.name[:-1] + 'L'] for k, m in enumerate(A) if getattr(m, 'lat', None) and m.name.endswith('_R') and m.name[:-1] + 'L' in at}; twin = {k: j for k, j in twin.items() if [G['I'].shape for G in A[k].lat] == [G['I'].shape for G in A[j].lat]}      # 좌우 짝: 왼쪽에서 고른 줄을 오른쪽도 그대로
-    base = [None] * len(A); best = None; real = PO[:-4]; pushed = []                              # 실제로 쓰는 자세 (뒤의 넷은 관절을 마구 돌린 자세라 뺌)
-    with mp.get_context('fork').Pool(here.JOBS, _set, (PO,)) as pool:
-        for it in range(rounds):
-            todo = set(todo); todo |= {j for k, j in twin.items() if k in todo} | {k for k, j in twin.items() if j in todo}
-            for k, j in twin.items(): N[k] = N[j] = np.minimum(N[k], N[j])
-            old = [x for x in st]
-            for some in ([k for k in todo if k not in twin], [k for k in todo if k in twin]):
-                some.sort(key=lambda k: -len(A[k].v)); [(B.__setitem__(k, r), st.__setitem__(k, x)) for k, (r, x) in zip(some, pool.imap(_one, [(A[k], level, S[k], N[k], M, over[k], st[twin[k]]['줄'] if k in twin else None) for k in some]))]
-            if say and it: print('  ', '; '.join(f'{A[k].name} ' + ' '.join(f'{x[0]} {x[2][0]}x{x[2][1]}->{y[2][0]}x{y[2][1]}' for x, y in zip(old[k]['조각'], st[k]['조각']) if x[2] != y[2]) for k in sorted(todo) if old[k] and '조각' in old[k]))
-            for k in todo: base[k] = B[k].v.copy()
-            for m, v in zip(B, base): m.v = v.copy()         # 늘 밀기 전 자리에서 다시 시작 (되풀이할수록 자꾸 멀어지지 않게)
-            pushed.append(nudge(A, B, ids, real, PUSH[level]))
-            def note(L, r):                                  # 그래도 남은 자리를 기본 자세의 점 번호로 바꿔 모음
-                own, x, by, y, g = r
-                for o, z, j in ((own, x, 0), (by, y, 1)):
-                    for k in np.unique(o): hit.setdefault(L[k], []).append(np.c_[z, g[:, j]][o == k])
-                return len(own)
-            hit = {}; n = note(list(range(len(A))), poke(A, B)); hist.append([n]); W = [(hit, KD, 1.0, px)]; n = 0
-            for M_ in real: f = lambda m: rig.deform(m.v, m.bi, m.bw, M_); VA = [f(m) for m in A]; hit = {}; n += note(list(range(len(A))), poke(A, B, np.concatenate(VA), cat(f, B))); W.append((hit, {k: cKDTree(VA[k]) for k in hit}, 1.0, ps))
-            hist[-1].append(n); n = 0; FA, FB = [A[k] for k in fc], [B[k] for k in fc]
-            for e in names:                                  # 표정
-                f = lambda m: m.v + m.morph[e] if e in m.morph else m.v; VA = [f(m) for m in FA]; hit = {}; n += note(list(range(len(fc))), poke(FA, FB, np.concatenate(VA), cat(f, FB))); W.append(({fc[k]: z for k, z in hit.items()}, {fc[k]: cKDTree(VA[k]) for k in hit}, 1.0, px))
-            hist[-1].append(n); C = {}
-            for h, *_ in W: [C.__setitem__(k, C.get(k, 0) + sum(map(len, z))) for k, z in h.items()]
-            todo = {k for k, c in C.items() if c > few + 16 * sum(map(len, W[0][0].get(k, ())))}      # 한두 표본만 걸린 메시는 그대로 둠 (줄 하나를 더 남길 만큼은 아님)
-            if say: print(it, sum(len(m.tri()) for m in B), '민 자리', pushed[-1], '남음', hist[-1], '다시', [A[k].name for k in todo], flush=True)
-            score = hist[-1][0] * 8 + hist[-1][1] + hist[-1][2] * 8      # 기본 자세에서 보이는 것이 더 나쁨
-            if best is None or score < best[0]: best = (score, it, [(m, m.v.copy()) for m in B], list(st))
-            if it == rounds - 1 or not todo or it > best[1] or (it and hist[-1][0] <= 3 and hist[-1][1] <= 60): break      # 조였는데 나아지지 않으면 그만
-            for h, kd, k_, u in W:
-                for k, z in h.items():
-                    if k in todo: _tight(N[k], kd[k], np.concatenate(z), S[k] * u, k_, low=.45 if getattr(A[k], 'lat', None) else .06)      # 격자는 한 점을 조여도 줄이 통째로 남으므로 덜 조임
-    B, st = [m for m, _ in best[2]], best[3]                  # 가장 깨끗했던 판을 씀
-    for m, v in best[2]: m.v = v
-    k = 0
+    mmd, vrc 는 무늬·색·그늘을 정밀 모델에서 그림으로 구우므로(atlas.fine) 얼굴 말고는 그 오차를 보지 않음 (mmd 의 외곽선 굵기는 점마다 담김)
+    draft: 고치는 동안 보는 초안. 처음 한 번만 줄이고, 비집고 나온 자리를 찾거나 밀지 않음. 줄인 메시는 저장되어 전체를 만들 때 그대로 씀"""
+    PO = np.load(poses).astype(float); A = [m for p in P for m in p['meshes']]; ids = [p['id'] for p in P for m in p['meshes']]; used = {n for m in A for n in getattr(m, 'mats', None) or [m.mat]}; M = {n: dict(extras={k: x for k, x in M[n].get('extras', {}).items() if k in ('aoE', 'aoS')}) for n in sorted(used) if n in M}      # 재질에서 쓰는 것만 넘김 (색을 바꿨다고 다시 줄이지 않게)
+    B, fine, text = memo.call(_all, A, ids, level, M, PO, 0 if draft else rounds, say, pairs, few, name='slim'); k = 0
     for p in P:
         for i in range(len(p['meshes'])):
             p['meshes'][i] = B[k]
-            if over[k]: B[k].hi = A[k]                       # 그림을 구울 때 쓸 정밀 메시
+            if fine[k]: B[k].hi = A[k]                       # 그림을 구울 때 쓸 정밀 메시
             k += 1
+    return text
+
+
+def _all(A, ids, level, M, PO, rounds, say, pairs, few):
+    """-> 줄인 메시들, 메시마다 정밀 메시가 필요한지, 요약"""
+    import rig
+    from scipy.spatial import cKDTree
+    S = [looseness(m, i, level) for m, i in zip(A, ids)]; N = [np.ones(len(m.v)) for m in A]; engine()
+    px = LEVEL[level]['pos'] / 100; ps = px * LEVEL[level]['pose']; KD = [cKDTree(m.v) for m in A]; B, st = [None] * len(A), [None] * len(A); todo = range(len(A)); free = {} if level == 'web' else dict(uv=1e3, col=1e3, ao=1e3, **({} if level == 'mmd' else dict(line=1e3))); over = [{} if i in FACE else dict(free, pair=i in CLOTH and level in pairs) for i in ids]; cat = lambda f, L: np.concatenate([f(m) for m in L]); fc = [k for k, i in enumerate(ids) if i in FACE]; names = sorted({n for k in fc for n in A[k].morph}); hist = []
+    at = {m.name: k for k, m in enumerate(A)}; twin = {k: at[m.name[:-1] + 'L'] for k, m in enumerate(A) if getattr(m, 'lat', None) and m.name.endswith('_R') and m.name[:-1] + 'L' in at}; twin = {k: j for k, j in twin.items() if [G['I'].shape for G in A[k].lat] == [G['I'].shape for G in A[j].lat]}      # 좌우 짝: 왼쪽에서 고른 줄을 오른쪽도 그대로
+    turns = [k for k in todo if k not in twin], [k for k in todo if k in twin]      # 왼쪽 먼저
+    if not rounds:
+        for some in turns:
+            some.sort(key=lambda k: -len(A[k].v))
+            for k, (r, x) in zip(some, memo.many([(_job, ((A[k], level, S[k], N[k], M, over[k], st[twin[k]]['줄'] if k in twin else None), PO)) for k in some])): B[k], st[k] = r, x
+        a, b = (sum(x['면'][i] for x in st) for i in (0, 1)); return B, [bool(x) for x in over], f'면 줄이기({level}) 초안 {a:,} -> {b:,}. 비집고 나온 자리는 아직 밀지 않음'
+    base = [None] * len(A); best = None; real = PO[:-4]; pushed = []                              # 실제로 쓰는 자세 (뒤의 넷은 관절을 마구 돌린 자세라 뺌)
+    G = [strip(m) for m in A]; VA, FA, OA, T = sight(G, real)
+    AF = [A[k] for k in fc]; _, FF, OF = skin(AF); morphed = lambda m, e: m.v + m.morph[e] if e in m.morph else m.v; VF = [np.concatenate([morphed(m, e) for m in AF]) for e in names]; TF = memo.many([(top, (v, FF, OF)) for v in VF])
+    for it in range(rounds):
+        todo = set(todo); todo |= {j for k, j in twin.items() if k in todo} | {k for k, j in twin.items() if j in todo}
+        for k, j in twin.items(): N[k] = N[j] = np.minimum(N[k], N[j])
+        old = [x for x in st]
+        for some in ([k for k in todo if k not in twin], [k for k in todo if k in twin]):
+            some.sort(key=lambda k: -len(A[k].v)); [(B.__setitem__(k, r), st.__setitem__(k, x)) for k, (r, x) in zip(some, memo.many([(_job, ((A[k], level, S[k], N[k], M, over[k], st[twin[k]]['줄'] if k in twin else None), PO)) for k in some]))]
+        if say and it: print('  ', '; '.join(f'{A[k].name} ' + ' '.join(f'{x[0]} {x[2][0]}x{x[2][1]}->{y[2][0]}x{y[2][1]}' for x, y in zip(old[k]['조각'], st[k]['조각']) if x[2] != y[2]) for k in sorted(todo) if old[k] and '조각' in old[k]))
+        for k in todo: base[k] = B[k].v.copy()
+        for m, v in zip(B, base): m.v = v.copy()         # 늘 밀기 전 자리에서 다시 시작 (되풀이할수록 자꾸 멀어지지 않게)
+        V, h = memo.call(_push, G, B, ids, real, PUSH[level]); pushed.append(h)      # 조여도 달라진 줄이 없으면 지난번과 같은 결과
+        for m, v in zip(B, V): m.v = v
+        def note(L, r):                                  # 그래도 남은 자리를 기본 자세의 점 번호로 바꿔 모음
+            own, x, by, y, g = r
+            for o, z, j in ((own, x, 0), (by, y, 1)):
+                for k in np.unique(o): hit.setdefault(L[k], []).append(np.c_[z, g[:, j]][o == k])
+            return len(own)
+        split = lambda v, L: np.split(v, np.cumsum([len(m.v) for m in L])[:-1]); every = list(range(len(A))); FB = [B[k] for k in fc]
+        W = []; R = memo.share(lambda z: poke(A, B, VA[z], None if z == 0 else cat(lambda m: rig.deform(m.v, m.bi, m.bw, real[z - 1]), B), seen=T[z][0]), range(len(VA)))      # 자세마다
+        for z, x in enumerate(R):
+            hit = {}; n = note(every, x); V = split(VA[z], A)
+            if z == 0: hist.append([n, 0]); W.append((hit, KD, 1.0, px))
+            else: hist[-1][1] += n; W.append((hit, {k: cKDTree(V[k]) for k in hit}, 1.0, ps))
+        n = 0
+        for z, x in enumerate(memo.share(lambda z: poke(AF, FB, VF[z], cat(lambda m: morphed(m, names[z]), FB), seen=TF[z][0]), range(len(names)))):      # 표정마다
+            hit = {}; n += note(every[:len(fc)], x); V = split(VF[z], AF); W.append(({fc[k]: y for k, y in hit.items()}, {fc[k]: cKDTree(V[k]) for k in hit}, 1.0, px))
+        hist[-1].append(n); C = {}
+        for h, *_ in W: [C.__setitem__(k, C.get(k, 0) + sum(map(len, z))) for k, z in h.items()]
+        todo = {k for k, c in C.items() if c > few + 16 * sum(map(len, W[0][0].get(k, ())))}      # 한두 표본만 걸린 메시는 그대로 둠 (줄 하나를 더 남길 만큼은 아님)
+        if say: print(it, sum(len(m.tri()) for m in B), '민 자리', pushed[-1], '남음', hist[-1], '다시', [A[k].name for k in todo], flush=True)
+        score = hist[-1][0] * 8 + hist[-1][1] + hist[-1][2] * 8      # 기본 자세에서 보이는 것이 더 나쁨
+        if best is None or score < best[0]: best = (score, it, [(m, m.v.copy()) for m in B], list(st))
+        if it == rounds - 1 or not todo or it > best[1] or (it and hist[-1][0] <= 3 and hist[-1][1] <= 60): break      # 조였는데 나아지지 않으면 그만
+        for h, kd, k_, u in W:
+            for k, z in h.items():
+                if k in todo: _tight(N[k], kd[k], np.concatenate(z), S[k] * u, k_, low=.45 if getattr(A[k], 'lat', None) else .06)      # 격자는 한 점을 조여도 줄이 통째로 남으므로 덜 조임
+    B, st = [m for m, _ in best[2]], best[3]                  # 가장 깨끗했던 판을 씀
+    for m, v in best[2]: m.v = v
     a, b = sum(x['면'][0] for x in st), sum(x['면'][1] for x in st)
-    return f"면 줄이기({level}) {a:,} -> {b:,} ({b / a * 100:.0f}%), 가장 많이 벗어난 자리 {max(x['최대px'] for x in st):.2f}px, 비집고 나온 표본(기본/자세/표정) " + ' -> '.join('/'.join(map(str, h)) for h in hist)
+    return B, [bool(x) for x in over], f"면 줄이기({level}) {a:,} -> {b:,} ({b / a * 100:.0f}%), 가장 많이 벗어난 자리 {max(x['최대px'] for x in st):.2f}px, 비집고 나온 표본(기본/자세/표정) " + ' -> '.join('/'.join(map(str, h)) for h in hist)
 
 
 def _tight(N, kd, x, tol, k=1.0, rad=.03, low=.06):
