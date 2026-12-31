@@ -52,10 +52,10 @@ NOISE = re.compile(r'GL Driver|^LOG|404|agent-proxy|DeprecationWarning')
 NUM = re.compile(r'-?\d+(?:,\d{3})*(?:\.\d+)?')
 
 
-def one(n):
+def one(n, jobs):
     t = time.time(); out, crash = [], ''
     for c in CHECKS[n][1]:
-        r = subprocess.run(c, capture_output=True, text=True); out += [re.sub(r'\s*\[ANGLE[^\]]*\]', '', l.rstrip()) for l in (r.stdout + (r.stderr if r.returncode else '')).splitlines()]
+        r = subprocess.run(c, capture_output=True, text=True, env={**os.environ, 'JOBS': str(jobs)}); out += [re.sub(r'\s*\[ANGLE[^\]]*\]', '', l.rstrip()) for l in (r.stdout + (r.stderr if r.returncode else '')).splitlines()]
         if r.returncode: crash = ' '.join(c[1:]); break
     out = [l for l in out if l and not NOISE.search(l)]; open(f'{W}/{n}.txt', 'w', encoding='utf-8').write('\n'.join(out) + '\n'); return out, crash, time.time() - t
 
@@ -75,8 +75,9 @@ def main():
         for n in want: open(f'{BASE}/{n}.txt', 'w', encoding='utf-8').write(open(f'{W}/{n}.txt', encoding='utf-8').read())
         print('새 기준으로 저장:', ' '.join(want)); return
     here.preview()
-    with ThreadPoolExecutor(max(2, here.JOBS // 2)) as ex:    # 크롬이 CPU 로 그리므로 절반만 함께
-        for n, (out, crash, t) in zip(want, ex.map(one, want)):
+    k = min(max(2, here.JOBS // 2), len(want))               # 한꺼번에 돌릴 검사 수. 남는 코어는 검사마다 장면을 나눠 보는 데 씀 (frames.each)
+    with ThreadPoolExecutor(k) as ex:    # 크롬이 CPU 로 그리므로 절반만 함께
+        for n, (out, crash, t) in zip(want, ex.map(one, want, [max(1, here.JOBS // k)] * len(want))):
             d, _, must, never = CHECKS[n]; s = '\n'.join(out); base = open(f'{BASE}/{n}.txt', encoding='utf-8').read().splitlines() if os.path.exists(f'{BASE}/{n}.txt') else None
             broke = [f'"{r}" 가 {len(re.findall(r, s, re.M))}번 (꼭 {k}번)' for r, k in must if len(re.findall(r, s, re.M)) != k] + ([f'"{never}" 가 있음'] if never and re.search(never, s) else [])
             if crash or broke:

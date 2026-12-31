@@ -96,7 +96,7 @@ def bone_table(K, M):
     # 꼬리의 뿌리. 보통은 하반신과 똑같이 움직이고, 함께 든 동작 파일만 열쇠를 넣어 뒤로 찬 다리를 옆으로 비킴 (motion.aside)
     add('尻尾元', 'tail base', '下半身', at('tail1'), tail='尻尾1')
     chain([f'tail{i + 1}' for i in range(6)], lambda i: f'尻尾{i + 1}', lambda i: f'tail{i + 1}', '尻尾元')
-    # 허리 리본: 매듭은 벨트가 휘는 만큼만 가슴을 따라 돌고(회전 부여), 고리는 통째로, 늘어진 꼬리는 세 마디로 움직임
+    # 허리 리본: 매듭은 벨트에 붙어 함께 돌고, 고리는 통째로, 늘어진 꼬리는 세 마디로 움직임
     add('腰リボン', 'waist ribbon', '上半身', at('bow0'), tail=at('bow0', True) - at('bow0'), src='bow0', soft=True, give=('上半身2', round(rig.BOW_TIE, 4)))
     for s, j, e in side:
         chain([f'bow{i + 1}{s}' for i in range(3)], lambda i: f'{j}腰リボン{i + 1}', lambda i: f'waist ribbon{i + 1}{e}', '腰リボン')

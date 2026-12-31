@@ -9,6 +9,7 @@ import numpy as np
 import trimesh
 from trimesh.ray.ray_pyembree import RayMeshIntersector
 import rig
+from frames import each
 from geo import *
 SX = rig.SXY
 Z0 = (NECK_D - 846.0) * SX
@@ -91,16 +92,16 @@ if __name__ == '__main__':
             parts = moves(C.K)
         tot = 0
         for lab, fr, dt in parts:
-            res = []
-            for r in fr:
-                if sys.argv[1] == 'vrm': res.append(C.run(r)); continue
+            def one(r):
+                if sys.argv[1] == 'vrm': return C.run(r)
                 M = np.tile(np.eye(4), (len(C.K.bones), 1, 1))
                 for i, q in enumerate(C.K.bones):
                     e = r.get(name.get(q.name, ''))
                     if e is not None:
                         m = np.array(e).reshape(4, 4).T; M[i][:3, :3] = m[:3, :3]; M[i][:3, 3] = m[:3, 3] / KM
                     M[i] = M[i] @ np.vstack([AP[i][:3], [0, 0, 0, 1]])
-                res.append(C.run(M))
+                return C.run(M)
+            res = each(one, fr)
             n = np.array([x[0] for x in res]); dp = np.array([x[1].max() for x in res]); w = int(n.argmax()); tot += (n > 0).sum()
             print(f'{lab:10s} 장면 {len(res)}  뚫린 장면 {(n > 0).sum():3d}  가장 심한 장면 {w * dt:.1f}초: 교차 {n[w]}, 깊이 {dp[w]:.1f}px | 깊이 최대 {dp.max():.1f}px')
             if '-v' in sys.argv: print('   뚫린 때(초):', [round(float(x), 1) for x in np.where(n > 0)[0] * dt][:60])
@@ -113,6 +114,6 @@ if __name__ == '__main__':
         L = RigLab(); bad = 0
         for clip, sec in (('idle', 8), ('walk', 4), ('run', 3), ('turn', 9), ('wave', 5), ('dance', 17), ('curtsy', 6), ('flip', 3)):
             fr = L.pg.evaluate("""([c, sec]) => { const r = window.model.rig, out = []; r.clip = null; r.play(c, 0); r.settle(); r.pose(0); r.solve(0, true); for (let k = 0; k < 60 * (sec + 1); k++) { r.update(1 / 60); if (k >= 30 && k % 6 === 0) out.push(Array.from(r.data)); } return out; }""", [clip, sec])
-            q = [C.run(np.array(f).reshape(-1, 3, 4)) for f in fr]; n = np.array([x[0] for x in q]); dp = np.array([x[1].max() for x in q]); w = int(n.argmax())
+            q = each(lambda f: C.run(np.array(f).reshape(-1, 3, 4)), fr); n = np.array([x[0] for x in q]); dp = np.array([x[1].max() for x in q]); w = int(n.argmax())
             print(f'{clip:7s} 장면 {len(fr)}  뚫린 장면 {(n > 0).sum():2d}  가장 심한 장면 {.5 + w * .1:.1f}초: 교차 {n[w]}, 깊이 {dp[w]:.1f}px | 깊이 최대 {dp.max():.1f}px'); bad += (n > 0).sum()
         L.close(); print('뚫린 장면 합계', bad)

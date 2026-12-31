@@ -7,6 +7,7 @@ import numpy as np
 import trimesh
 from trimesh.ray.ray_pyembree import RayMeshIntersector
 import rig
+from frames import each
 from geo import *
 from pierce import edges, pose_mats
 
@@ -22,7 +23,7 @@ class Rib:
         D = P['dress'][0]; yy = rig.px(D.v)[1][D.tri()].mean(1); on = np.isin(D.tm, [i for i, k in enumerate(D.mats) if k == 'dress']) | (np.isin(D.tm, [i for i, k in enumerate(D.mats) if k == 'frill']) & (yy > 660)); A_ = np.isin(a.tm, [i for i, k in enumerate(a.mats) if k not in ('ribbon', 'lining')]); self.cloth = [(D, D.tri()[on]), (a, t[A_])]
         self.bow = {}                                        # 허리 리본 조각의 변 (0.15px 보다 긴 것)
         on = np.zeros(len(a.v), bool); on[rb] = True
-        for i in rig.bow_bits(a, on):
+        for i in rig.bits(a, on):
             k = np.zeros(len(a.v), bool); k[i] = True; e = edges(t[k[t].all(1)]); l = np.linalg.norm(a.v[e[:, 0]] - a.v[e[:, 1]], axis=1); y = rig.px(a.v[i])[1]; self.bow.setdefault('꼬리' if y.max() > 600 else '고리·매듭', []).append((a, e[l > .0015], l[l > .0015]))
         self.rest = None; self.rest = {k: v for k, v in self.depth(np.tile(np.eye(4), (len(K.bones), 1, 1))).items()}
 
@@ -51,7 +52,7 @@ class Rib:
         return out
 
 
-def frames(mode, K):
+def moving(mode, K):
     """(이름, [뼈 행렬], 간격)"""
     if mode == 'web':
         from riglab import RigLab
@@ -85,8 +86,8 @@ if __name__ == '__main__':
     if mode == 'pose':
         for v in ('front', 'side', 'back'): print(v, {k: (int((r > .6).sum()), round(float(r.max()), 1)) for k, r in C.depth(pose_mats(C.K, rig.drawing_pose(v, C.K))).items()})
         sys.exit()
-    for lab, fr, dt in frames(mode, C.K):
-        R = [C.depth(M) for M in fr]; Q = [C.stretch(M) for M in fr]
+    for lab, fr, dt in moving(mode, C.K):
+        R, Q = zip(*each(lambda M: (C.depth(M), C.stretch(M)), fr))
         for k in C.bow: q = np.array([x[k] for x in Q]); shape.setdefault(k, []).append((lab, q[:, 0].min(), q[:, 1].max()))
         for k in C.sets:
             n = np.array([(r[k] > .8).sum() for r in R]); m = np.array([r[k].max() for r in R]); tot[k][0] += len(n); tot[k][1] += int((n > 0).sum()); tot[k][2] = max(tot[k][2], float(m.max()))

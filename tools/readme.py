@@ -1,4 +1,4 @@
-"""README 의 그림 두 장을 지금 모델로 다시 만듦: docs/views.jpg (네 방향), docs/wires.jpg (와이어프레임). python tools/readme.py  (1분 안팎)
+"""README 의 그림 두 장을 지금 모델로 다시 만듦: doc/views.jpg (네 방향), doc/wires.jpg (와이어프레임). python tools/readme.py  (1분 안팎)
 그림 파일 속(JPEG 주석)에 판 번호와 파츠별 삼각형 수를 적어 둠. checks/docs.py 가 기준(checks/baseline/closed.txt)과 견주어 옛 모델의 그림이면 알려 줌
 v5.6 을 처음 올렸을 때 글만 맞추고 그림은 v5.5 그대로 남아 있었음"""
 import _path
@@ -14,7 +14,7 @@ NOTE = f'v{credit.VER} ' + ', '.join(f'{k} {n:,}' for k, n in N.items())
 
 
 def save(rows, name):
-    board(rows, f'build/{name}.png'); Image.open(f'build/{name}.png').convert('RGB').save(f'docs/{name}.jpg', quality=88, comment=NOTE.encode())
+    board(rows, f'build/{name}.png'); Image.open(f'build/{name}.png').convert('RGB').save(f'doc/{name}.jpg', quality=88, comment=NOTE.encode())
 
 
 def wires():

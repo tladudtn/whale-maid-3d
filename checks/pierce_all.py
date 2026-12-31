@@ -5,6 +5,7 @@ import numpy as np
 import trimesh
 from trimesh.ray.ray_pyembree import RayMeshIntersector
 import rig
+from frames import each
 from geo import *
 from pierce import fringe, crossing, edges
 
@@ -49,5 +50,5 @@ if __name__ == '__main__':
     A = All(); L = RigLab(); want = sys.argv[1:] or list(DUR)
     for c in want:
         fr = L.pg.evaluate("""([c, sec]) => { const r = window.model.rig, out = []; r.clip = null; r.play(c, 0); r.settle(); r.pose(0); r.solve(0, true); for (let k = 0; k < 60 * (sec + .5); k++) { r.update(1 / 60); if (k >= 30 && k % 6 === 0) out.push(Array.from(r.data)); } return out; }""", [c, DUR[c]])
-        Q = [A.run(np.array(f).reshape(-1, 3, 4)) for f in fr]; print(f'{c:7s} 장면 {len(fr)}', ' | '.join(f"{k} {sum(q[k] > 0 for q in Q)}장면(최대 {max(q[k] for q in Q)}, {.5 + .1 * int(np.argmax([q[k] for q in Q])):.1f}초)" for k in Q[0] if any(q[k] for q in Q)) or '없음', flush=True)
+        Q = each(lambda f: A.run(np.array(f).reshape(-1, 3, 4)), fr); print(f'{c:7s} 장면 {len(fr)}', ' | '.join(f"{k} {sum(q[k] > 0 for q in Q)}장면(최대 {max(q[k] for q in Q)}, {.5 + .1 * int(np.argmax([q[k] for q in Q])):.1f}초)" for k in Q[0] if any(q[k] for q in Q)) or '없음', flush=True)
     L.close()
