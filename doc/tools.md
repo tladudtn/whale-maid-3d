@@ -11,7 +11,7 @@
 | 높이마다 윤곽을 숫자로 | `$P tools/crop.py rows 100 940 20` | y 마다 정면, 옆, 뒤의 구간 |
 | 새 그림을 좌표에 맞추기 | `$P tools/mksheet.py …` | [guide.md](guide.md) 5-2 |
 | **만들기** | | |
-| 파츠 하나만 다시 | `$P tools/prev.py hairBack` | `build/prev.glb`. 15초 안팎 |
+| 파츠 하나만 다시 | `$P tools/prev.py hairBack` | `build/prev.glb`. 대개 10~20초, 얼굴 30초, 몸(`base`) 1분 |
 | 초안과 뷰어까지 | `./make.sh web` | 1~2px 비집고 나온 자리가 남을 수 있음 |
 | 뷰어 코드만 고쳤을 때 | `./make.sh page` | |
 | 전부 | `./make.sh` | |
@@ -40,8 +40,8 @@
 
 | 때 | 부르는 것 | 왜 이때인가 |
 |---|---|---|
-| 시작 전 | `./make.sh keep 이전`, `tools/crop.py` | 고친 뒤에는 이전 판을 다시 만들 수 없고, 재지 않으면 눈대중이 됨 |
-| 숫자를 바꿀 때마다 | `tools/prev.py 파츠` → `tools/look.py … --glb=build/prev.glb` | 15초. 전체를 만들면 한 번에 1분에서 10분 |
+| 시작 전 | `./make.sh keep 이전`(전체를 한 번 만든 뒤라야 됨), `tools/crop.py` | 고친 뒤에는 이전 판을 다시 만들 수 없고, 재지 않으면 눈대중이 됨 |
+| 숫자를 바꿀 때마다 | `tools/prev.py 파츠` → `tools/look.py … --glb=build/prev.glb` | 10초~1분. 뷰어까지 만들면 1분 안팎, 전체는 10분 |
 | 파츠 하나가 맘에 들면 | `./make.sh web` → `checks/views.py` → `./make.sh check web` | 다른 파츠와 붙는 자리, 뼈 무게, 흔들림은 여기서만 보임 |
 | 그 작업이 끝나면 | `./make.sh` → `./make.sh check` → `tools/compare.py 이전 …` | 가벼운 판의 문제는 여기서만 보임. 오래 걸리니 뒤에서 돌림 |
 
@@ -51,7 +51,7 @@
 |---|---|---|---|
 | **재기** | `tools/mksheet.py`(새 그림일 때), `tools/crop.py rows` | `tools/crop.py` 로 확대해 읽기 | 읽은 값을 [reference.md](reference.md) 의 표에 적음 |
 | **몸** | `crop.py rows` 로 팔다리 폭 | `prev.py base`, `look.py 앞 옆 뒤` | `checks/views.py`, `check closed leak` |
-| **얼굴, 표정** | `crop.py` 8배로 눈과 입 | `prev.py face,eyeWhite,iris,lashes,brows,mouth`, `look.py 얼굴` | `tools/measure.py`(2px 안), `tools/faces.py`, `check eyes fold` |
+| **얼굴, 표정** | `crop.py` 8배로 눈과 입 | `prev.py face,eyeWhite,iris,lashes,brows,mouth`, `look.py 얼굴` | `tools/measure.py`(2px 안. 새 캐릭터면 먼저 눈·입의 상자와 색을 바꿈), `tools/faces.py`, `check eyes fold` |
 | **머리카락** | `crop.py` 로 가닥의 끝. [hair.md](hair.md) | `prev.py bangC`, `look.py 얼굴 뒷머리` 와 위·아래에서 | `check hairgap`, `tools/wires.py` |
 | **옷** | `crop.py rows` 로 치마와 소매 폭 | `prev.py dress --slim`, `look.py 상체 치마` | `check closed leak inside`, `tools/wires.py`, 하나씩 벗겨 보기 |
 | **무늬, 색** | `crop.py` 로 무늬의 자리 | `prev.py`, `look.py` | 원본 옆에 두고 봄 (`build/cmp_all.png`) |

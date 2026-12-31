@@ -116,6 +116,9 @@
 | 보이는 것 | 원인 | 할 일 |
 |---|---|---|
 | `KeyError: '파츠 이름'` | 새 파츠를 표에 안 적음 | [guide.md](guide.md) 4절의 표 |
+| 파츠를 뺐더니 뷰어가 "Cannot read properties of undefined (reading 'group')" 로 안 뜸 | 다른 재질의 `by=` 에 뺀 파츠의 이름이 남음 (`src/mats.py`) | [guide.md](guide.md) 4절 '파츠를 뺄 때' |
+| 파츠를 뺐더니 "need at least one array to concatenate" | `human.MESHES` 에 빈 묶음이 남음 | 그 묶음을 지움 |
+| 등신을 낮췄더니 "겉면을 못 만남", "fp and xp are not of the same length" | 몸의 길이와 목둘레가 3.6등신에 맞춰져 있음 | [guide.md](guide.md) 5-2 의 표 |
 | 새 파츠가 VRChat 판에만 없음 | `human.MESHES` 에 없음. 멈추지 않고 빠짐 | 이름을 더함 |
 | 새 파츠가 `tools/prev.py` 에 안 나옴 | 지난번 모델에 없는 이름은 건너뜀 | `./make.sh web` 을 한 번 |
 | `닫힘이 깨짐`, `닫히지 않은 메시` | 새 파츠의 메시에 구멍 | `$P checks/closed.py build/parts_raw.pkl` |

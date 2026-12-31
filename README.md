@@ -112,4 +112,4 @@ claude
 
 ## 출처와 이용 조건
 
-캐릭터 원작 上善无形 「溟月(밍웨)」, 메이드 디자인 ZipZipPipe, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). 비상업, 출처 표기, 같은 조건으로 공유. 자세한 것은 [LICENSE.md](LICENSE.md). 이 코드로 만든 다른 캐릭터에도 같은 조건이 따라갑니다.
+캐릭터 원작 上善无形 「溟月(밍웨)」, 메이드 디자인 ZipZipPipe, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). 비상업, 출처 표기, 같은 조건으로 공유. 자세한 것은 [LICENSE.md](LICENSE.md).

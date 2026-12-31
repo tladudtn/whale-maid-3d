@@ -48,7 +48,7 @@ VRoid 샘플이라고 모두 CC0 는 아니다. 파일 안의 표기를 먼저 �
 
 | 캐릭터 | 원본 | 이 저장소에서 가져간 것 |
 |---|---|---|
-| 세일러 치비 (`doc/sailor-chibi.jpg`) | AI 로 만든 그림 한 장 | v5.2 의 코드 전체. 그래서 이 저장소와 같은 조건 |
+| 세일러 치비 (`doc/sailor-chibi.jpg`) | AI 로 만든 그림 한 장 | v5.2 의 코드 전체. 이 저장소의 모델과 같은 조건(CC BY-NC-SA 4.0)으로 둠 |
 | 갑옷 기사 (`doc/knight.jpg`, `knight-layers.jpg`, `knight-moves.jpg`) | Gemini 로 만든 그림 7장 | 재는 방법과 원칙, 동작 프리셋(CC0). 코드는 새로 짬 |
 
 ## 5. 새로 가져올 때
