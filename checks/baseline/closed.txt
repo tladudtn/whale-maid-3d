@@ -2,5 +2,5 @@ build/parts.pkl 메시 31 삼각형 96298 점 52209 열린 메시 []
    파츠별 삼각형: base 17,902, hairBack 16,704, dress 11,560, apron 10,352, face 6,608, headdress 4,928, socks 4,088, shoes 4,000, sideR 3,086, sideL 3,086, tail 1,992, chest 1,472, lashes 1,432, skirtRibbons 1,296, mouth 1,280, iris 1,224, bangC 1,008, bangL 924, ears 912, bangR 910, ahoge 694, eyeWhite 592, brows 248
 build/light.pkl 메시 31 삼각형 61958 점 34033 열린 메시 []
    파츠별 삼각형: base 11,714, hairBack 9,628, dress 8,576, face 6,608, apron 6,330, headdress 3,022, socks 1,840, shoes 1,752, sideR 1,544, sideL 1,544, lashes 1,432, iris 1,224, mouth 1,068, tail 872, skirtRibbons 696, bangC 602, eyeWhite 592, chest 574, bangL 556, bangR 546, ears 536, ahoge 454, brows 248
-build/lite.pkl 메시 31 삼각형 47872 점 26665 열린 메시 []
-   파츠별 삼각형: base 8,400, dress 6,552, hairBack 6,114, apron 5,728, face 4,208, headdress 2,524, socks 2,080, shoes 1,808, sideR 1,434, sideL 1,434, mouth 1,056, tail 1,000, lashes 984, iris 736, skirtRibbons 664, chest 468, ears 440, eyeWhite 432, bangL 418, bangC 418, bangR 408, ahoge 382, brows 184
+build/lite.pkl 메시 31 삼각형 47666 점 26554 열린 메시 []
+   파츠별 삼각형: base 8,400, dress 6,508, hairBack 6,124, apron 5,772, face 4,208, headdress 2,524, socks 2,080, shoes 1,592, sideR 1,434, sideL 1,434, mouth 1,056, tail 1,000, lashes 984, iris 736, skirtRibbons 664, chest 468, ears 440, eyeWhite 432, bangL 418, bangC 418, bangR 408, ahoge 382, brows 184

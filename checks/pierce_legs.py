@@ -7,7 +7,7 @@ import numpy as np
 import trimesh
 from trimesh.ray.ray_pyembree import RayMeshIntersector
 import rig
-from frames import each
+from frames import each, moves
 from geo import *
 
 AX = (NECK_D - 850) * rig.SXY                                # 치마 축의 깊이
@@ -39,9 +39,8 @@ def hem(f='build/lite.pkl', n=9):
 
 
 if __name__ == '__main__':
-    from vrmview import moves
     C = Skirt(*sys.argv[1:2]); tot = [0, 0]; n = 0
-    for clip, F, dt in moves(C.K, *sys.argv[2:3]):
+    for clip, F, dt in moves(*sys.argv[2:3]):
         Q = each(C.run, F); n += len(F)
         for k, nm in enumerate(('다리가 치마 밖으로', '안감이 겉감 밖으로')):
             c = np.array([(q[k] > .5).sum() for q in Q]); m = np.array([q[k].max() for q in Q]); tot[k] += int((c > 0).sum())

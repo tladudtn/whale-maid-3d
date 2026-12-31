@@ -62,7 +62,7 @@ def prof(pts, kind='pchip'):
     def g(x):
         r = f(np.clip(x, lo, hi))
         return r[..., 0] if one else r
-    return g
+    g.spline = f; return g
 
 
 def curve(points, n=None, ts=None, even=True):

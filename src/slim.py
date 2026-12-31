@@ -243,10 +243,8 @@ UP = .03                                                    # 면에서 이만�
 
 def top(va, FA, OA):
     """정밀 모델의 한 자세에서 맨 위에 보이는 면들(표본은 면의 한가운데)과, 그 바로 밑 6px 안의 다른 면까지의 거리 -> 면 번호, 열쇠(표본 번호 * 파츠 수 + 파츠), 거리. 줄인 모델과 상관없어 웹과 MMD 가 함께 씀"""
-    import trimesh
-    from trimesh.ray.ray_pyembree import RayMeshIntersector
-    K = OA.max() + 1; RA = RayMeshIntersector(trimesh.Trimesh(va, FA, process=False)); p, fn, l = mid(va, FA); i = np.nonzero((l > 1e-9) & ~RA.intersects_any(p + fn * 2e-4, fn))[0]; i = i[RA.intersects_first(p[i] + fn[i] * UP, -fn[i]) == i]      # 위가 비어 있는 자리만
-    loc, ri, ti = RA.intersects_location(p[i] - fn[i] * 1e-4, -fn[i], multiple_hits=True); s = np.linalg.norm(loc - p[i][ri], axis=1); k = s < .06; key, at = np.unique(ri[k] * K + OA[ti[k]], return_inverse=True); g = np.full(len(key), 9.0); np.minimum.at(g, at, s[k]); return i, key, g
+    import quick
+    i, s, r, part = quick.top(va, FA, OA, UP, .06); return i, r * (OA.max() + 1) + part, s
 
 
 def mid(v, F):
@@ -273,43 +271,18 @@ def poke(A, B, V0=None, V1=None, up=UP, seen=None):
 
 def nudge(B, ids, poses, cap, VA, FA, OA, T, rounds=14, margin=.0012, say=False):
     """줄인 뒤 다른 천이 비집고 나온 자리를, 면을 늘리지 않고 점을 조금 옮겨서 없앰: 위에 있어야 할 면의 점은 바깥으로, 비집고 나온 면의 점은 안으로. 자세마다 되풀이. cap: 한 점이 옮겨질 수 있는 거리(단위), margin: 띄울 거리
-    VA, FA, OA, T: 정밀 모델의 자세마다의 점, 면, 면의 파츠, top 의 결과. 자세 하나하나는 서로 상관없으므로 여러 프로세스로 나눠 계산하고, 옮길 양은 자세의 차례대로 모음 (차례가 바뀌면 결과가 달라짐)"""
-    import rig, trimesh
-    from geo import normals, unit
-    from trimesh.ray.ray_pyembree import RayMeshIntersector
+    VA, FA, OA, T: 정밀 모델의 자세마다의 점, 면, 면의 파츠, top 의 결과. 한 바퀴의 계산은 Rust 로 함 (quick.rs 의 poke). 자세 하나하나는 서로 상관없으므로 코어에 나누고, 옮길 양은 자세의 차례대로 모음 (차례가 바뀌면 결과가 달라짐)"""
+    import quick
+    from geo import normals
     b0, FB, OB = skin(B); at = np.cumsum([0] + [len(m.v) for m in B]); fixed = np.array([i in FACE for i in ids]); N = np.concatenate([m.nrm if m.nrm is not None else normals(m) for m in B]); w = np.unique(np.round(b0 * Q).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1); cnt = np.bincount(w)
     # 얇은 천: 마주 보는 겹의 점도 함께 옮김
     mates_ = np.full(len(b0), -1); [mates_.__setitem__(slice(at[k], at[k + 1]), np.where(m.pal >= 0, m.pal + at[k], -1)) for k, m in enumerate(B) if getattr(m, 'pal', None) is not None]
     thick = np.zeros(len(b0)); k = np.nonzero(mates_ >= 0)[0]; g = b0[k] - b0[mates_[k]]; l = np.linalg.norm(g, axis=1); k, g, l = k[l > 1e-4], g[l > 1e-4], l[l > 1e-4]; ok = (g * N[k]).sum(1) > .2 * l; k, g, l = k[ok], g[ok], l[ok]
     N = N.copy(); N[k] = g / l[:, None]; thick[k] = l        # 얇은 천은 두께 방향으로만 밈 (가장자리 점의 법선은 옆을 향해, 그대로 밀면 윤곽이 들쭉날쭉해짐). thick: 처음 두께
-    tris = [None] + [q for q in poses]; b = b0.copy(); hist = []; hand, sleeve, finger = limbs(B); alone = lambda i, j: (hand[FB[i, 0]] & ~sleeve[FB[j, 0]]) | (hand[FB[j, 0]] & ~sleeve[FB[i, 0]])      # 손과 소매 아닌 것의 짝. 손가락끼리도 뺌: 시험 자세에서 손가락이 서로 파고들 때 손가락 사이의 점이 밀림. 소매와의 짝에서도 손가락(finger)은 그대로 두고 소매만 밂. 손목과 손등은 프릴에 가려지므로 소매와 반씩 옮김 (소매만 다 밀면 프릴의 두 겹이 뒤집힘)
-    ray = lambda v, f: RayMeshIntersector(trimesh.Trimesh(v, f, process=False)); K = len(B)
-    def ready(z):
-        i, key, g = T[z]; p, fn, _ = mid(VA[z], FA); M_ = tris[z]; return OA[i], p[i] + fn[i] * UP, -fn[i], key, g, N if M_ is None else np.concatenate([rig.deform_n(N[at[k]:at[k + 1]], m.bi, m.bw, M_) for k, m in enumerate(B)])
-    R = [ready(z) for z in range(len(tris))]                 # 자세마다 한 번만
-
-    def one(a):
-        """자세 하나에서 -> 비집고 나온 표본의 수, [(면의 세 점, 옮길 양)] 위에 있어야 할 면과 비집고 나온 면"""
-        z, b = a; M_ = tris[z]; vb = b if M_ is None else np.concatenate([rig.deform(b[at[k]:at[k + 1]], m.bi, m.bw, M_) for k, m in enumerate(B)]); out = []
-        own, o, d, key, g, nb = R[z]; RB = ray(vb, FB); NB = np.cross(vb[FB[:, 1]] - vb[FB[:, 0]], vb[FB[:, 2]] - vb[FB[:, 0]]); f = RB.intersects_first(o, d); c = np.nonzero((f >= 0) & ~((OB[f] == own) & ((NB[f] * d).sum(1) < 0)))[0]
-        if not len(c): return 0, out
-        loc, ri, ti = RB.intersects_location(o[c], d[c], multiple_hits=True); s = np.linalg.norm(loc - o[c][ri], axis=1); mine = (OB[ti] == own[c][ri]) & ((NB[ti] * d[c][ri]).sum(1) < 0) & (s < UP * 2); od = np.lexsort((s, ri))
-        fm = np.full(len(c), -1); sm = np.full(len(c), 9.0); fh = np.full(len(c), -1); sh = np.full(len(c), 9.0)
-        for j in od[::-1]: fh[ri[j]], sh[ri[j]] = j, s[j]
-        for j in od[::-1]:
-            if mine[j]: fm[ri[j]], sm[ri[j]] = j, s[j]
-        y = c * K + OB[ti[np.maximum(fh, 0)]]; j = np.minimum(np.searchsorted(key, y), len(key) - 1); gap = np.where(key[j] == y, g[j], 9.0) if len(key) else np.full(len(c), 9.0); q = np.nonzero((fm >= 0) & (sm < 8) & (sm - sh > 1.5e-4) & (gap > .003) & (gap < .06) & ~alone(ti[np.maximum(fm, 0)], ti[np.maximum(fh, 0)]))[0]      # 원래 바로 밑에 있던 면이 올라온 것만. 손은 소매 말고는 어떤 천 속에도 있지 않으므로, 어떤 자세에서 치마에 닿았다고 손가락을 밀면 안 됨
-        for (j, sg) in ((fm, 1.0), (fh, -1.0)):
-            e = j[q]; F3 = FB[ti[e]]; P = loc[e]; u = ti[(fh if sg > 0 else fm)[q]]; ok = ~fixed[OB[ti[e]]] & ~finger[F3[:, 0]]; oth = fixed[OB[u]] | finger[FB[u, 0]]; amt = (sm[q] - sh[q] + margin) * np.where(oth, 1.0, .5) * ok
-            bc = bary(P, vb[F3[:, 0]], vb[F3[:, 1]], vb[F3[:, 2]]); al = -(nb[F3] * d[c[q]][:, None]).sum(2); bc = bc * (np.abs(al) > .25); den = (bc ** 2 * np.abs(al)).sum(1); mv = np.where(den[:, None] > 1e-6, bc / np.maximum(den, 1e-6)[:, None], 0) * (amt * sg)[:, None] * np.sign(al)
-            out.append((F3, np.clip(mv, -.012, .012)))
-        return len(q), out
-    pool = memo.fork(one, len(tris)) if here.JOBS > 1 else None
+    b = b0.copy(); hist = []; hand, sleeve, finger = limbs(B)      # 손과 소매 아닌 것의 짝은 밀지 않음. 손가락끼리도 뺌: 시험 자세에서 손가락이 서로 파고들 때 손가락 사이의 점이 밀림. 소매와의 짝에서도 손가락(finger)은 그대로 두고 소매만 밂. 손목과 손등은 프릴에 가려지므로 소매와 반씩 옮김 (소매만 다 밀면 프릴의 두 겹이 뒤집힘)
+    R = quick.Nudge(FB, OB, np.concatenate([m.bi for m in B]), np.concatenate([m.bw for m in B]), np.repeat(fixed, np.diff(at)), hand, sleeve, finger, UP); [R.add(VA[z], FA, OA, *T[z], N, M_) for z, M_ in enumerate([None, *poses])]
     for it in range(rounds):
-        D = np.zeros(len(b)); n = 0; todo = [(z, b) for z in range(len(tris))]
-        for k_, out in (pool.imap(memo._go, todo) if pool else map(one, todo)):
-            n += k_
-            for F3, mv in out: r = np.abs(mv) > np.abs(D[F3]); [np.put(D, F3[r[:, k], k], mv[r[:, k], k]) for k in range(3)]
+        n, D = R.round(b, margin)
         hist.append(n)
         if say: print('   밀기', it, n, flush=True)
         if n <= 5: break
@@ -317,7 +290,6 @@ def nudge(B, ids, poses, cap, VA, FA, OA, T, rounds=14, margin=.0012, say=False)
         L = np.linalg.norm(V, axis=1); o = np.lexsort((L, w)); last = np.r_[np.nonzero(np.diff(w[o]))[0], len(o) - 1]; V = V[o[last]][w]      # 같은 자리의 점은 함께
         x = b + V - b0; L = np.linalg.norm(x, axis=1); b = b0 + x * np.minimum(1, np.where(finger, 0, cap) / np.maximum(L, 1e-9))[:, None]
         i = np.nonzero(k)[0]; j = mates_[i]; g = thick[i] * .6 - ((b[i] - b[j]) * N[i]).sum(1); f = (thick[i] > 0) & (g > 0); b[i[f]] += N[i[f]] * (g[f] * .5)[:, None]      # 두께가 6할 아래로 눌리면 두 겹을 다시 벌림 (앞뒤 면이 뒤집히지 않게)
-    if pool: pool.terminate()
     for k, m in enumerate(B): m.v = b[at[k]:at[k + 1]].copy()
     return hist
 

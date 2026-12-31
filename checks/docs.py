@@ -19,8 +19,8 @@ def say(d, line, *m): bad.append((d, line, ' '.join(map(str, m))))
 
 
 # ---------------------------------------------------------------- (1) 이름
-EXT = r'\.(?:py|js|mjs|cjs|cpp|c|md|sh|json|npy|txt|glb|html|pkl|jpg|png|vrm|pmx|vmd|zip|blend|fbx|unitypackage|log)'
-AT = ['', 'src/', 'src/cxx/', 'web/', 'web/preview/', 'checks/', 'tools/', 'doc/', 'data/', 'checks/baseline/']
+EXT = r'\.(?:py|js|mjs|cjs|cpp|rs|c|md|sh|json|npy|txt|glb|html|pkl|jpg|png|vrm|pmx|vmd|zip|blend|fbx|unitypackage|log)'
+AT = ['', 'src/', 'src/cxx/', 'src/rust/', 'web/', 'web/preview/', 'checks/', 'tools/', 'doc/', 'data/', 'checks/baseline/']
 MADE = re.compile(r'^(build|out)/|^(all|idle|walk|run|turn|wave|dance|curtsy|flip)\.vmd$|^(whale_maid\w*|model|model-csp|lab|parts|parts_raw|light|lite|cmp_all|cmp_d|overlay|strict|all_q|page)\.\w+$')      # 만들어지는 것: 저장소에 없음
 ELSE = {'three.js', '읽어보기.txt', 'animations/LICENSE.txt', 'NOTICE.md', 'COPYING.md', 'LICENSE.txt'}      # 다른 프로그램이나 참고한 저장소의 이름
 GONE = set('_pinch GAP_W IN_D back_core back_dome RIB_SWAY Empty licenseUrl COPYING NOTICE HairSide1_L HairSide1 Tail1 _mmd _vrm fast_ c_0 c_1 tex_ rrggbb'.split())      # 옛 이름(지난 일로 적은 것), 만들어진 이름, 이름의 일부

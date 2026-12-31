@@ -7,7 +7,7 @@ import numpy as np
 import trimesh
 from trimesh.ray.ray_pyembree import RayMeshIntersector
 import rig
-from frames import each
+from frames import SPUN, each, moving
 from geo import *
 from pierce import edges, pose_mats
 
@@ -52,41 +52,13 @@ class Rib:
         return out
 
 
-def moving(mode, K):
-    """(이름, [뼈 행렬], 간격)"""
-    if mode == 'web':
-        from riglab import RigLab
-        L = RigLab(); js = """([c, sec, sp]) => { const r = window.model.rig, out = []; r.clip = null; r.play(c, 0); r.settle(); r.pose(0); r.solve(0, true); for (let k = 0; k < 60 * (sec + 1); k++) { if (sp) { const p = k % 150; r.spin(p < 24 ? sp : p >= 75 && p < 99 ? -sp : 0); } r.update(1 / 60); if (k >= 30 && k % 4 === 0) out.push(Array.from(r.data)); } return out; }"""
-        for clip, sec, sp in (('idle', 5, 0), ('walk', 4, 0), ('run', 3, 0), ('turn', 9, 0), ('wave', 5, 0), ('dance', 17, 0), ('curtsy', 6, 0), ('flip', 3, 0), ('idle', 8, .06), ('idle', 8, .14), ('walk', 8, .10)):
-            yield clip + (f' 화면돌림 {sp}' if sp else ''), [np.array(f).reshape(-1, 3, 4) for f in L.pg.evaluate(js, [clip, sec, sp])], 4 / 60
-        L.close(); return
-    if mode == 'vrm':
-        from vrmview import moves
-        yield from moves(K); return
-    import pmx
-    from mmdview import MMD
-    info = pickle.load(open('build/pmx_info.pkl', 'rb')); name = {b['src']: b['name'] for b in info['bones'] if b['src']}; b = MMD('/pmx/all.vmd', True); KM = pmx.KM
-    js = """([n, dt]) => { const o = []; for (let i = 0; i < n; i++) { window.helper.update(1 / 30); if (i % dt) continue; window.mesh.updateMatrixWorld(true); const s = window.mesh.skeleton, r = {}; s.bones.forEach((q, j) => { r[q.name] = q.matrixWorld.clone().multiply(s.boneInverses[j]).elements.slice(); }); o.push(r); } return o; }"""
-    v = pickle.load(open('build/vmd_info.pkl', 'rb')); fr = b.pg.evaluate(js, [v['n'], 3]); b.close(); at = v['at'] + [('', v['n'])]; parts = [(p, fr[i // 3:j // 3], .1) for (p, i), (_, j) in zip(at, at[1:])]; AP = rig.pose(K, rig.arm_pose(K, pmx.DOWN))
-    for lab, fr, dt in parts:
-        o = []
-        for r in fr:
-            M = np.tile(np.eye(4), (len(K.bones), 1, 1))
-            for i, q in enumerate(K.bones):
-                e = r.get(name.get(q.name, ''))
-                if e is not None: m = np.array(e).reshape(4, 4).T; M[i][:3, :3] = m[:3, :3]; M[i][:3, 3] = m[:3, 3] / KM
-                M[i] = M[i] @ np.vstack([AP[i][:3], [0, 0, 0, 1]])
-            o.append(M)
-        yield lab, o, dt
-
-
 if __name__ == '__main__':
     mode = sys.argv[1] if len(sys.argv) > 1 else 'pose'; C = Rib(*sys.argv[2:3]); tot = {k: [0, 0, 0.0] for k in C.sets}; shape = {}
     print('기본 자세에서 붙어 있는 점', {k: int((v > .4).sum()) for k, v in C.rest.items()})
     if mode == 'pose':
         for v in ('front', 'side', 'back'): print(v, {k: (int((r > .6).sum()), round(float(r.max()), 1)) for k, r in C.depth(pose_mats(C.K, rig.drawing_pose(v, C.K))).items()})
         sys.exit()
-    for lab, fr, dt in moving(mode, C.K):
+    for lab, fr, dt in moving(mode, **(dict(jobs=SPUN, every=4) if mode == 'web' else {})):
         R, Q = zip(*each(lambda M: (C.depth(M), C.stretch(M)), fr))
         for k in C.bow: q = np.array([x[k] for x in Q]); shape.setdefault(k, []).append((lab, q[:, 0].min(), q[:, 1].max()))
         for k in C.sets:
