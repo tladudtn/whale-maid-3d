@@ -1,5 +1,5 @@
 """MMD 물리에서 사슬이 얼마나 처지는지 재서 관절 한계를 보정: python src/sagfit.py build/light_atlas.pkl"""
-import json, pickle, subprocess, sys
+import json, pickle, sys
 import numpy as np
 from scipy.spatial.transform import Rotation as Rt
 from mmdview import MMD
@@ -21,10 +21,17 @@ def angles():
     return out
 
 
+CI = pickle.load(open(sys.argv[1], 'rb'))
+
+
+def save(L, **how):
+    """처짐 L 을 넣어 PMX 를 다시 저장. 다른 프로세스를 띄우지 않고 이 안에서 (불러오기와 그림 압축을 한 번만)"""
+    json.dump(L, open('data/sag.json', 'w'), ensure_ascii=False, **how); pmx.SAG = json.load(open('data/sag.json')); pmx.save(*CI)
+
+
 L = {}
 for it in range(5):
-    json.dump(L, open('data/sag.json', 'w'), ensure_ascii=False)
-    subprocess.run([sys.executable, 'src/pmx.py', sys.argv[1]], check=True, stdout=subprocess.DEVNULL)
+    save(L)
     a = angles(); g = {}
     for n, x in a.items():
         g.setdefault(n[1:] if n[0] in '左右' else n, []).append(x)
@@ -35,5 +42,5 @@ for it in range(5):
     for n, x in g.items():
         L[n] = round(float(np.clip(L.get(n, 0) - .8 * np.mean(x), 0, 14)), 3)
 L = {n: round(x * KEEP, 2) for n, x in L.items()}
-json.dump(L, open('data/sag.json', 'w'), ensure_ascii=False, indent=0); subprocess.run([sys.executable, 'src/pmx.py', sys.argv[1]], check=True)
+save(L, indent=0)
 print(L)

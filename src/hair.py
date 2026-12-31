@@ -4,6 +4,7 @@ from scipy.ndimage import map_coordinates, spline_filter
 
 import face
 import lattice
+import memo
 import solid
 from geo import *
 from paint import Canvas
@@ -45,7 +46,10 @@ def _facein(x, y, d):
     return face.inside(x, np.clip(y, 120, 326), d)
 
 
-R_dome, R_face = _ray(_dome), _ray(_facein)
+def _far(): return _ray(_dome), _ray(_facein)
+
+
+R_dome, R_face = memo.call(_far)                             # 이 파일은 거의 모든 명령이 불러오므로 계산해 둔 표를 씀 (3.7초 -> 0.3초)
 
 
 def _front_shell():

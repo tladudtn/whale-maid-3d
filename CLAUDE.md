@@ -23,13 +23,23 @@
 | 명령 | 하는 일 | 2코어에서 걸린 시간 |
 |---|---|---|
 | `./setup.sh` | 처음 한 번. 빠진 프로그램 확인, venv, npm | 1분 안팎(내려받는 시간 제외) |
-| `./make.sh` | 전체 다시 만들기 | 약 25분 |
-| `./make.sh again` | 모양은 그대로, 면 줄이기와 동작부터 | 약 23분 |
+| `./make.sh` | 전체 만들기. 바뀐 것만 다시 계산 | 처음부터는 4코어에서 약 12분, 2코어에서는 다시 재지 않음 (v5.6 까지 25~36분) |
+| `./make.sh again` | 모양은 그대로, 면 줄이기와 동작부터 | 위와 비슷 |
+| `./make.sh web` | 고치는 동안: 모델 초안과 뷰어 페이지까지만. 비집고 나온 점 밀기(`nudge`), MMD·VRChat, 배포 묶음은 건너뜀 | 파츠 하나 고쳤을 때 4코어에서 약 1분 |
 | `./make.sh page` | `web/` 만 고쳤을 때 | 몇 초 |
 | `./make.sh light` / `mmd` / `vrc` | 가벼운 판만. 모양은 지난번에 만든 `parts_raw.pkl` 을 쓰므로, 모양 코드나 `m.how`(남길 줄·칸)를 바꿨으면 `./make.sh` | 약 15분 (한쪽이면 절반) |
 | `./make.sh check [이름]` | 검사 34가지. 기준과 달라진 줄만 나옴 | 약 7분 |
+| `./make.sh check web` | 웹 판만 보는 검사 12가지. `./make.sh web` 다음에 | 4코어에서 약 3분 |
 | `./make.sh keep 이름` | 지금 결과를 `build/keep/이름` 에 남김 (전/후 비교용, 약 300MB) | 1초 |
 | `./make.sh view` | 브라우저로 뷰어 열기 | |
+
+**바뀐 것만 다시 계산한다** (`src/memo.py`). 단계마다, 파츠마다, 메시마다 기대는 코드(함수·값의 이름 단위)와 자료가 지난번과 같으면 `build/memo/` 에 둔 결과를 쓴다. 결과는 처음부터 만든 것과 같다 (`web` 의 초안만 다름). 의심되면 `MEMO=0 ./make.sh` 로 모두 다시 만든다. 무엇이 다시 계산되는지는 `PYTHONPATH=src venv/bin/python src/memo.py why hair.back_piece` 로 본다.
+
+- 저장해 두고 쓰는 함수(`memo.call`, `memo.many`)는 넘겨받은 값을 고치지 않고, `build/`·`out/` 의 파일을 읽으면 `files=` 로 적는다. 이름을 글자로 만들어 찾아 쓰는 코드(`getattr` 등)는 추적하지 못하니 쓰지 않는다.
+- `make.sh` 의 단계가 읽거나 쓰는 파일이 늘면 `--in`, `--out` 에도 적는다. 빠뜨리면 바뀌었는데도 건너뛴다.
+- 코어가 4개 이상이고 메모리가 7GB 넘게 남으면 MMD 와 VRChat 을 함께 만든다.
+
+고치는 동안에는 `./make.sh web` → `./make.sh check web` 을 되풀이하고, 전체 만들기와 전체 검사는 끝에 한 번만 한다. 초안에는 1~2px 비집고 나온 자리가 남아 있을 수 있으니 그런 자리는 전체를 만든 뒤에 판단하고, `./make.sh keep` 과 `check --save` 도 전체를 만든 뒤에만 한다.
 
 전체 만들기와 전체 검사는 오래 걸리니 백그라운드로 돌린다. 출력 전체는 `build/log/`, 검사 결과는 `build/check/`.
 
@@ -148,7 +158,7 @@ $P checks/skirt.py web flip,run -v                        # 빠른 동작을 1/3
 
 1. `./make.sh keep 이전` 으로 지금 판을 남긴다.
 2. 코드를 고치고 `tools/prev.py`, `tools/look.py` 로 빨리 확인한다. 원본 그림과도 비교한다.
-3. `./make.sh`(`slim.py`·`lattice.py` 나 동작만 바꿨으면 `again`. 조각의 `m.how` 는 모양과 함께 저장되므로 전체) → `./make.sh check`. 면을 줄일 때 쓰는 시험 자세(`data/slim_pose.npy`)는 일부러 v5.5 의 거친 백덤블링을 그대로 둔다. 다시 녹화하면 양말과 구두가 거칠어진다(`src/slimpose.py` 머리말).
+3. 마음에 들 때까지 `./make.sh web` → `./make.sh check web`. 끝나면 `./make.sh`(`slim.py`·`lattice.py` 나 동작만 바꿨으면 `again`. 조각의 `m.how` 는 모양과 함께 저장되므로 전체) → `./make.sh check`. 면을 줄일 때 쓰는 시험 자세(`data/slim_pose.npy`)는 일부러 v5.5 의 거친 백덤블링을 그대로 둔다. 다시 녹화하면 양말과 구두가 거칠어진다(`src/slimpose.py` 머리말).
 4. '실패'는 반드시 고친다. '달라짐'은 숫자가 나빠졌는지 보고 판단한다. 일부러 바꾼 것이면 `./make.sh check --save` 로 기준을 새로 남긴다. 그다음 `tools/readme.py` 로 README 의 그림을 다시 만들고, `./make.sh check docs` 로 문서의 숫자와 그림이 새 기준과 맞는지 보고 고친다.
 5. `tools/compare.py 이전 …` 으로 전/후 사진을 만들어 보여 주고, 무엇이 나빠졌는지도 말한다.
 6. 커밋. `data/sag.json`(물리 처짐을 잰 값)은 MMD 판의 모양이나 물리가 바뀌면 함께 바뀐다. 같이 커밋한다.

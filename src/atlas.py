@@ -9,6 +9,7 @@ import xatlas
 from PIL import Image
 
 import mats
+import memo
 from geo import *
 
 GROUP = {'skin': 'body', 'palm': 'body', 'neck': 'body', 'tail': 'body', 'fin': 'body', 'hair_front': 'hair', 'hair_lock': 'hair', 'hair_dome': 'hair', 'skin_face': 'face'}
@@ -231,13 +232,18 @@ def eyes_sheet(cs, M):
     return out, im
 
 
+def sheet(cs, size, M, ao):
+    """묶음 하나를 펼치고 그림을 구움 -> (조각들, (밝은 그림, 그늘 그림))"""
+    cs = unwrap(cs, size)
+    for c in cs: c.fine = fine(c) if c.hi is not None else c; c.hi = None
+    return cs, paint([c.fine for c in cs], size, size, M, ao)
+
+
 def build(P, size, ao=.8):
     """size: {'body': 2048, ...} -> (조각들, {묶음: (밝은 그림, 그늘 그림)})"""
     M = mats.table(); C = split(P); out, img = [], {}
-    for g in ('body', 'hair', 'cloth'):
-        cs = unwrap([c for c in C if c.group == g], size[g])
-        for c in cs: c.fine = fine(c) if c.hi is not None else c; c.hi = None
-        img[g] = paint([c.fine for c in cs], size[g], size[g], M, ao); out += cs
+    G = ('body', 'hair', 'cloth'); of = lambda g: [c for c in C if c.group == g]      # 묶음끼리는 상관없으므로 함께, 바뀐 묶음만
+    for g, (cs, im) in zip(G, memo.many([(sheet, (of(g), size[g], {k: M[k] for k in sorted({c.mat for c in of(g)})}, ao)) for g in G])): img[g] = im; out += cs
     f = [Chunk(**c.__dict__) for c in C if c.group == 'face']
     for c in f:
         c.uv = c.uv0

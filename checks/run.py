@@ -1,6 +1,7 @@
 """검사를 한꺼번에 돌리고 기준(checks/baseline = v5.6 의 결과)과 달라진 줄만 보여 줌. 전체 결과는 build/check/<이름>.txt
 python checks/run.py                모두
 python checks/run.py closed page    고른 것만
+python checks/run.py web            웹 판만 보는 것 (고치는 동안)
 python checks/run.py --save [이름]   지금 결과를 새 기준으로 (모양을 일부러 바꿔 숫자가 달라졌을 때)
 '실패'는 반드시 고쳐야 하는 것이고, '달라짐'은 나빠졌는지 직접 판단할 것"""
 import _path
@@ -46,6 +47,7 @@ CHECKS = {                                                   # 이름: (설명, 
     'docs': ('문서에 적힌 이름과 숫자', [py('checks/docs.py')], [(r'^문서 이상 없음$', 1)], None),
     'unity': ('유니티 묶음, FBX', [['bash', 'checks/unity_refs.sh'], py(f'src/unitypkg.py {W}/face.unitypackage'), py(f'checks/unity_package.py {W}/face.unitypackage'), py('checks/unity_fx.py'), py('checks/fbx_keys.py')], [(r'모델에 없는 것 없음', 1), (r'^문제 0$', 1), (r'어긋남 0 ', 1), (r'빈 클립을 든 상태 없음', 1), (r'이름 차이 없음', 1)], None),
 }
+GROUP = dict(web=['shoulder', 'views', 'page', 'site', 'leak', 'sway', 'tail_web', 'hair_web', 'ribbon_web', 'limbs', 'joints', 'fast_web'])      # 웹 판만 보는 검사 (./make.sh web 다음에)
 NOISE = re.compile(r'GL Driver|^LOG|404|agent-proxy|DeprecationWarning')
 NUM = re.compile(r'-?\d+(?:,\d{3})*(?:\.\d+)?')
 
@@ -65,7 +67,7 @@ def close(a, b):
 
 
 def main():
-    a = [x for x in sys.argv[1:] if x != '--save']; want = a or list(CHECKS); os.makedirs(W, exist_ok=True); fail = 0
+    a = [y for x in sys.argv[1:] if x != '--save' for y in GROUP.get(x, [x])]; want = a or list(CHECKS); os.makedirs(W, exist_ok=True); fail = 0
     for n in want:
         if n not in CHECKS: raise SystemExit(f'그런 검사가 없습니다: {n}\n' + ' '.join(CHECKS))
     if '--save' in sys.argv:

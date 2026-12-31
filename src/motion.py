@@ -6,6 +6,7 @@
 import numpy as np
 
 import body
+import memo
 import retarget
 import rig
 from geo import *
@@ -277,8 +278,12 @@ def quat(m):
 _MADE = {}
 
 
+def _make(): return make(Maker())
+def all_tracks(): return tracks(Maker())
+
+
 def clips(M):
-    if id(M) not in _MADE: _MADE[id(M)] = make(M)
+    if id(M) not in _MADE: _MADE[id(M)] = memo.call(_make)
     return _MADE[id(M)]
 
 
@@ -393,7 +398,10 @@ if __name__ == '__main__':
     import os
     import pickle
     M = Maker(); C = clips(M); os.makedirs('build/pmx', exist_ok=True)
-    for n, k in VMD.items():
-        d = to_vmd(M, C[n]['solved'] * k + C[n]['solved'][:1]); open(f'build/pmx/{n}.vmd', 'wb').write(d); print(f'{n}.vmd {len(d) // 1024} KB {len(C[n]["solved"]) * k / FPS:.1f}초')
-    S_, at = medley(M); d = to_vmd(M, S_); open('build/pmx/all.vmd', 'wb').write(d); pickle.dump(dict(n=len(S_), at=at), open('build/vmd_info.pkl', 'wb'))
-    print(f'all.vmd {len(d) // 1024} KB {len(S_) / FPS:.1f}초 ', ', '.join(f'{a} {f / FPS:.1f}초' for a, f in at))
+    def one(n):                                              # 파일마다 따로 (여러 프로세스로)
+        k = VMD[n]; d = to_vmd(M, C[n]['solved'] * k + C[n]['solved'][:1]); open(f'build/pmx/{n}.vmd', 'wb').write(d); print(f'{n}.vmd {len(d) // 1024} KB {len(C[n]["solved"]) * k / FPS:.1f}초')
+
+    def every(_):
+        S_, at = medley(M); d = to_vmd(M, S_); open('build/pmx/all.vmd', 'wb').write(d); pickle.dump(dict(n=len(S_), at=at), open('build/vmd_info.pkl', 'wb'))
+        print(f'all.vmd {len(d) // 1024} KB {len(S_) / FPS:.1f}초 ', ', '.join(f'{a} {f / FPS:.1f}초' for a, f in at))
+    memo.share(lambda n: one(n) if n else every(n), [None, *VMD])      # 가장 긴 것부터

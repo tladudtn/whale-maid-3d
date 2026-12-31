@@ -8,7 +8,7 @@ import _path
 import ast, collections, glob, json, os, re, subprocess, sys
 import numpy as np
 from PIL import Image
-import credit
+import credit, run
 
 DOCS = ['CLAUDE.md', 'README.md', 'LICENSE.md', *sorted(glob.glob('docs/*.md'))]; bad = []; count = 0
 text = lambda f, _m={}: _m.get(f) or _m.setdefault(f, open(f, encoding='utf-8').read())
@@ -42,7 +42,7 @@ def names():
                     if len(w) > 2 and w not in words and w not in GONE: say(d, i, '코드에 없는 이름', w, '<-', q[:80])
             for m in re.finditer(r'(?:make\.sh check|`check)((?: [a-z_]+)+)', l):
                 for n in m[1].split():
-                    if n not in checks: say(d, i, '없는 검사', n)
+                    if n not in checks and n not in run.GROUP: say(d, i, '없는 검사', n)
             for h in re.findall(r'\]\((?!http)([^)#]+)\)', l):
                 if not os.path.exists(os.path.join(os.path.dirname(d), h)): say(d, i, '끊긴 링크', h)
     return checks

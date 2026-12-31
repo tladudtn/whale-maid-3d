@@ -48,7 +48,7 @@ if __name__ == '__main__':
     if 'page' in sys.argv: P, K = pickle.load(open(sys.argv[2], 'rb')), rig.Skin()      # python src/build.py page build/prev_slim.pkl: 이미 줄인 파츠로 GLB 와 페이지 데이터만 (tools/prev.py 로 고친 것을 뷰어에서 볼 때). 뼈 무게는 줄이기 전에 매겨 둔 것을 씀
     elif 'again' in sys.argv: P, K = pickle.load(open('build/parts_raw.pkl', 'rb')), rig.Skin(); K.bind(P)      # 면 줄이기부터 다시 (모양은 그대로일 때)
     else: P, K = weighted(); pickle.dump(P, open('build/parts_raw.pkl', 'wb'))
-    if 'page' not in sys.argv: print(slim.all(P, 'web', M, say=True))
+    if 'page' not in sys.argv: print(slim.all(P, 'web', M, say=True, draft='draft' in sys.argv))
     pickle.dump(P, open('build/parts.pkl', 'wb'))
     w, _, f, _, _ = body.hand_frame()
     INFO = {'chin': CH, 'headH': HEAD_H, 'lift': (SOLE - body.FOOT) * KY / 100, 'hand': (w + f * .22).tolist(), 'faces': {k: [n, m] for k, (n, m) in expr.EXPRESS.items()}}
@@ -68,7 +68,7 @@ if __name__ == '__main__':
     page = dict(INFO, q=[*r(ctr, 6), ext], box=[r(lo), r(hi)], bones=bones, clips=clips, front=rig.front_wall(P, K), lay=rig.ribbon_lay(K), hands=handpose.page(K), girth=r([body.TAIL_R(t) / 100 for a, b in zip(rig.TAIL_F[1:], rig.TAIL_F[2:]) for t in (a, (a + b) / 2)], 3), poses={v: [[K.id[n], r(motion.quat(R_)), r(o_)] for n, (R_, o_) in rig.drawing_pose(v, K).items()] for v in ('front', 'side', 'back')})
     q, _ = glb.export(P, M, CREDIT, scale=1.0, quant=True, extras=page, box=(ctr, ext))
     open('out/page.glb', 'wb').write(q)
-    open('build/page/model.bin', 'wb').write(gzip.compress(q, 9)); open('build/page/motion.bin', 'wb').write(gzip.compress(blob, 9))
+    open('build/page/model.bin', 'wb').write(gzip.compress(q, 9, mtime=0)); open('build/page/motion.bin', 'wb').write(gzip.compress(blob, 9, mtime=0))
     # 검사용(뼈 없는 정지 모델)
     q, _ = glb.export(P, M, CREDIT, quant=True, extras=INFO); open('out/all_q.glb', 'wb').write(q)
     readme = ['고래 메이드 3D 모델 v4 - 파츠별 GLB', '', '모든 파일이 같은 기준점을 쓰므로 한 장면에 함께 불러오면 조립된 상태가 됩니다.', '필요 없는 파츠는 빼면 됩니다. 구두를 빼면 발바닥이 바닥에서 굽 높이만큼 떠 있으니 전체를 내려 주세요.', '움직이는 모델이 필요하면 뼈가 든 whale_maid_v4.glb 나 MMD·VRChat 묶음을 쓰세요.', '', CREDIT, '']

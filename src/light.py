@@ -7,6 +7,7 @@ import bake
 import face
 import lean
 import mats
+import memo
 import rig
 import slim
 from geo import *
@@ -31,7 +32,7 @@ def tuck(m, depth=1.5, turns=4):
 lv = 'mmd' if DETAIL >= .45 else 'vrc'
 P = pickle.load(open('build/parts_raw.pkl', 'rb')); K = rig.Skin()
 if lv == 'vrc':
-    F = face.build()
+    F = memo.call(face.build)
     for p in P:
         if p['cat'] == '얼굴': p['meshes'] = F[dict(face='head', eyeWhite='eye_white', iris='iris', lashes='lash', brows='brow', mouth='mouth')[p['id']]]
 K.bind(P)
